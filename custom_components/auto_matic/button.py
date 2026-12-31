@@ -19,8 +19,8 @@ class Press(RoverEntity, ButtonEntity):
         if self.translation_key == "stop":
             await self.rover.stop()
         elif self.translation_key == "find_pet":
-            await self.rover.find_pet()
+            await self.rover.find_pet(self._context)
         elif self.translation_key == "start":
-            self.rover.start("protocol", "Started by hand")
+            self.rover.start("protocol", "Started by hand", by=self._context)
         else:
-            self.rover.start("quick", "Quick look")
+            self.rover.start("quick", "Quick look", by=self._context)

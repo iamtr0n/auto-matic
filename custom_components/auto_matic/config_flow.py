@@ -7,10 +7,11 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector as sel
 
-from . import async_serve_pictures
+from . import async_serve_pictures, matic
 from .const import (
     ALARM_BUILT_IN,
     ALARM_EXISTING,
@@ -18,6 +19,7 @@ from .const import (
     CONF_AI,
     CONF_ALARM_MODE,
     CONF_AUTO_ARM,
+    CONF_CLEAR,
     CONF_CODE,
     CONF_DOORS,
     CONF_ENTRY_S,
@@ -25,6 +27,7 @@ from .const import (
     CONF_HAZARDS,
     CONF_KEEP_DAYS,
     CONF_MOTION,
+    CONF_NAME,
     CONF_OUTPUTS,
     CONF_PANEL,
     CONF_PEOPLE,
@@ -32,16 +35,20 @@ from .const import (
     CONF_PET_SENSORS,
     CONF_PET_SPOTS,
     CONF_PHONES,
+    CONF_PHOTOS,
     CONF_ROBOT,
+    CONF_ROOM_SPOTS,
     CONF_ROOMS,
     CONF_SIREN,
     CONF_SPOTS,
+    CONF_USE,
     DEFAULTS,
     DOMAIN,
     MATIC,
+    MATIC_IN_HACS,
+    USE_ALWAYS,
+    USE_PET,
 )
-
-NAMES = sel.TextSelector(sel.TextSelectorConfig(multiple=True))
 
 
 def _entities(domain: str | list[str], *, many: bool = True, **more: Any) -> sel.EntitySelector:
@@ -68,12 +75,30 @@ def _rooms(hass: HomeAssistant, robots: list[str]) -> list[str]:
     return list(dict.fromkeys(str(name) for rooms in known if isinstance(rooms, dict) for name in rooms.values()))
 
 
-def _robot(hass: HomeAssistant) -> dict:
+def _choose(names: list[str]) -> sel.SelectSelector:
+    return sel.SelectSelector(sel.SelectSelectorConfig(options=names, multiple=True, custom_value=True))
+
+
+def _first(hass: HomeAssistant, robot: str | None = None) -> dict:
+    """The first page. Rooms are enough to start, so it does not mention places."""
     return {
         vol.Required(CONF_ROBOT): _entities("vacuum", many=False, integration=MATIC),
-        vol.Optional(CONF_ROOMS): sel.SelectSelector(sel.SelectSelectorConfig(options=_found(hass)[CONF_ROOMS], multiple=True, custom_value=True)),
-        vol.Optional(CONF_SPOTS): NAMES,
+        **({vol.Optional(CONF_PHOTOS, default=False): sel.BooleanSelector()} if matic.photos_off(hass, robot) else {}),
+        vol.Optional(CONF_ROOMS): _choose(_found(hass)[CONF_ROOMS]),
+        vol.Optional(CONF_ROOM_SPOTS): sel.BooleanSelector(),
+        vol.Optional(CONF_CLEAR): sel.BooleanSelector(),
         vol.Optional(CONF_HAZARDS): _entities("binary_sensor"),
+    }
+
+
+def _robot(hass: HomeAssistant, robot: str | None = None) -> dict:
+    return {**_first(hass, robot), vol.Optional(CONF_SPOTS): _choose(matic.places(hass))}
+
+
+def _place(_hass: HomeAssistant) -> dict:
+    return {
+        vol.Required(CONF_NAME): sel.TextSelector(),
+        vol.Required(CONF_USE, default=USE_ALWAYS): sel.SelectSelector(sel.SelectSelectorConfig(options=[USE_ALWAYS, USE_PET], translation_key=CONF_USE, mode=sel.SelectSelectorMode.LIST)),
     }
 
 
@@ -113,10 +138,10 @@ def _alerts(hass: HomeAssistant) -> dict:
     }
 
 
-def _pet(_hass: HomeAssistant) -> dict:
+def _pet(hass: HomeAssistant) -> dict:
     return {
         vol.Optional(CONF_AI): _entities("ai_task", many=False),
-        vol.Optional(CONF_PET_SPOTS): NAMES,
+        vol.Optional(CONF_PET_SPOTS): _choose(matic.places(hass)),
         vol.Optional(CONF_PET_SENSORS): _entities("binary_sensor"),
     }
 
@@ -134,6 +159,13 @@ def problem(data: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
+async def _photos(hass: HomeAssistant, given: dict[str, Any] | None) -> dict[str, str]:
+    """The yes to photos belongs to the robot, not to AutoMatic: pass it on and do not store it."""
+    if given is None or not given.pop(CONF_PHOTOS, False) or await matic.async_allow_photos(hass, given[CONF_ROBOT]):
+        return {}
+    return {CONF_PHOTOS: "photos_still_off"}
+
+
 class AutoMaticFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
@@ -148,8 +180,8 @@ class AutoMaticFlow(ConfigFlow, domain=DOMAIN):
     async def _picture(self, name: str) -> dict[str, str]:
         return {"picture": f"{await async_serve_pictures(self.hass)}/{name}.svg"}
 
-    async def _page(self, fields: dict, step: str, given: dict[str, Any] | None, *, check: bool = True) -> ConfigFlowResult | None:
-        errors = problem({**self._data, **given}) if given is not None and check else {}
+    async def _page(self, fields: dict, step: str, given: dict[str, Any] | None, *, check: bool = True, more: dict[str, str] | None = None) -> ConfigFlowResult | None:
+        errors = (problem({**self._data, **given}) if given is not None and check else {}) | (more or {})
         if given is not None and not errors:
             self._data |= given
             return None
@@ -158,9 +190,10 @@ class AutoMaticFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id=step, data_schema=schema, errors=errors, description_placeholders=picture)
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if not self.hass.services.has_service(MATIC, "run_photo_tour"):
-            return self.async_abort(reason="no_matic")
-        return await self._page(_robot(self.hass), "user", user_input) or await self.async_step_alarm()
+        if missing := await matic.async_problem(self.hass):
+            return self.async_abort(reason=missing, description_placeholders={"hacs": MATIC_IN_HACS})
+        wrong = problem(user_input or {}) or await _photos(self.hass, user_input)
+        return await self._page(_first(self.hass), "user", user_input, more=wrong) or await self.async_step_alarm()
 
     async def async_step_alarm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """One question. Only who wants an alarm sees the rest."""
@@ -179,22 +212,47 @@ class AutoMaticFlow(ConfigFlow, domain=DOMAIN):
         return await self._page(fields, "alerts", user_input) or self.async_create_entry(title="AutoMatic", data=self._data, description="next", description_placeholders=await self._picture("ready"))
 
 
+class _OnDock(Exception):
+    """Saving now would save the dock."""
+
+
 class AutoMaticOptions(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=list(PAGES))
+        return self.async_show_menu(step_id="init", menu_options=["robot", "place", "alarm", "alerts", "pet"])
 
     async def _page(self, name: str, given: dict[str, Any] | None) -> ConfigFlowResult:
         now = {**DEFAULTS, **self.config_entry.data, **self.config_entry.options}
-        fields = PAGES[name](self.hass)
-        errors = problem(given) if given is not None else {}
+        fields = _robot(self.hass, now[CONF_ROBOT]) if name == "robot" else PAGES[name](self.hass)
+        errors = (problem(given) if given is not None else {}) or (await _photos(self.hass, given) if name == "robot" else {})
         if given is not None and not errors:
             # A field that was emptied is missing from the answer: store that it is empty, or the old value from setup comes back.
-            emptied = {str(f): DEFAULTS.get(str(f), "") if not isinstance(DEFAULTS.get(str(f)), list) else [] for f in fields if str(f) not in given}
+            emptied = {str(f): DEFAULTS.get(str(f), "") if not isinstance(DEFAULTS.get(str(f)), list) else [] for f in fields if str(f) not in given and str(f) != CONF_PHOTOS}
             return self.async_create_entry(data={**self.config_entry.options, **emptied, **given})
         return self.async_show_form(step_id=name, data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), {k: v for k, v in (given or now).items() if v != ""}), errors=errors)
 
     async def async_step_robot(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._page("robot", user_input)
+
+    async def async_step_place(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Teach a place: the Matic integration saves where the robot stands now, AutoMatic remembers the name and what it is for."""
+        now = {**DEFAULTS, **self.config_entry.data, **self.config_entry.options}
+        errors, why = {}, ""
+        if user_input is not None:
+            name, field = user_input[CONF_NAME].strip(), CONF_PET_SPOTS if user_input[CONF_USE] == USE_PET else CONF_SPOTS
+            state = self.hass.states.get(now[CONF_ROBOT])
+            try:
+                if state and state.state == "docked":
+                    raise _OnDock
+                saved = await matic.async_save_place(self.hass, now[CONF_ROBOT], name, toward=field == CONF_PET_SPOTS)
+            except _OnDock:
+                errors = {"base": "on_dock"}
+            except (HomeAssistantError, vol.Invalid) as err:
+                errors, why = {"base": "not_saved"}, matic.words(err)
+            else:
+                return self.async_create_entry(data={**self.config_entry.options, field: [*now[field], *saved]})
+        schema = self.add_suggested_values_to_schema(vol.Schema(_place(self.hass)), user_input or {})
+        picture = f"{await async_serve_pictures(self.hass)}/place.svg"
+        return self.async_show_form(step_id="place", data_schema=schema, errors=errors, description_placeholders={"picture": picture, "why": why})
 
     async def async_step_alarm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._page("alarm", user_input)

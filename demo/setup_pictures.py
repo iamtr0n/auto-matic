@@ -12,8 +12,8 @@ ROBOT = f'''<g id="bot"><ellipse cx="0" cy="3" rx="62" ry="6" fill="{INK}" opaci
 
 
 def page(name: str, step: int, style: str, body: str) -> None:
-    dots = "".join(f'<rect x="{366 + i * 26}" y="236" width="16" height="6" rx="3" fill="{TEAL if i < step else "#cfc8b9"}"/>' for i in range(3))
-    now = f'<rect class="now" x="{366 + (step - 1) * 26}" y="236" width="16" height="6" rx="3" fill="{ORANGE}"/>' if step <= 3 else ""
+    dots = "".join(f'<rect x="{366 + i * 26}" y="236" width="16" height="6" rx="3" fill="{TEAL if i < step else "#cfc8b9"}"/>' for i in range(3)) if step else ""
+    now = f'<rect class="now" x="{366 + (step - 1) * 26}" y="236" width="16" height="6" rx="3" fill="{ORANGE}"/>' if 1 <= step <= 3 else ""
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 260"><style>
 *{{transform-box:fill-box;transform-origin:center}}
 .pop{{animation:pop .7s {EASE} both}}.in{{animation:in .9s {EASE} both}}.eye{{animation:blink 4.2s 2s infinite}}.now{{animation:grow .6s .2s {EASE} both;transform-origin:left}}
@@ -48,6 +48,11 @@ page("alerts", 3, ".snap{animation:snap 4.5s .7s infinite both}.note{animation:n
      f'<g class="in"><g transform="translate(200 204)">{ROBOT}</g></g><g class="snap"><rect x="230" y="102" width="84" height="66" rx="8" fill="{WHITE}"/><rect x="237" y="109" width="70" height="44" rx="4" fill="#9fc6d6"/><path d="M237 153v-12l22-16 18 14 12-8 18 14v8z" fill="{TEAL}"/></g>'
      f'<g class="pop" style="animation-delay:.2s"><rect x="530" y="34" width="112" height="190" rx="20" fill="{INK}"/><rect x="537" y="41" width="98" height="176" rx="14" fill="#f8f4ea"/><rect x="570" y="47" width="32" height="7" rx="3.500" fill="{INK}"/></g>'
      f'<g class="note"><rect x="543" y="66" width="86" height="104" rx="10" fill="{WHITE}"/><rect x="549" y="72" width="74" height="48" rx="6" fill="#9fc6d6"/><path d="M549 120v-12l22-16 20 14 12-8 20 14v8z" fill="{TEAL}"/><rect x="549" y="128" width="54" height="6" rx="3" fill="{INK}"/><rect x="549" y="139" width="68" height="5" rx="2.500" fill="#cfc8b9"/><rect x="549" y="152" width="34" height="11" rx="5.500" fill="{ORANGE}"/><rect x="588" y="152" width="34" height="11" rx="5.500" fill="#dcd8cd"/></g>')
+
+page("place", 0, ".pin{animation:pop .7s .9s cubic-bezier(.22,1,.36,1) both}.look{transform-box:view-box;transform-origin:360px 164px;animation:look 5s 1.6s infinite both}"
+     "@keyframes look{0%{opacity:0;transform:none}8%,38%{opacity:.5;transform:none}50%,84%{opacity:.5;transform:scaleX(-1)}94%,100%{opacity:0;transform:scaleX(-1)}}",
+     f'{PLANT}{COUCH}<path class="look" d="M360 164L540 96v106z" fill="{SUN}"/><g class="in"><g transform="translate(340 204)">{ROBOT}</g></g>'
+     f'<g class="pin"><path d="M340 128c-22-26-34-40-34-58a34 34 0 0 1 68 0c0 18-12 32-34 58z" fill="{TEAL}"/><circle cx="340" cy="70" r="13" fill="{WHITE}"/></g>')
 
 BITS = "".join(f'<rect class="bit" style="--x:{x}px;--y:{y}px;animation-delay:{0.75 + i * 0.03:.2f}s" x="394" y="120" width="12" height="12" rx="{6 if i % 2 else 3}" fill="{(ORANGE, SUN, TEAL)[i % 3]}"/>'
                for i, (x, y) in enumerate(((-230, -60), (-180, -92), (-120, -70), (-70, -98), (70, -98), (120, -66), (180, -92), (230, -56), (-260, 10), (260, 14))))

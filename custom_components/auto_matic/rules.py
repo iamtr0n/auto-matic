@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from .const import MAX_PHOTOS, TURNS
+from .const import ASIDE, MAX_PHOTOS, MINE, TURNS
 
 NOT_CHECKED = "Not checked"
 
 
-def _key(name: str | None) -> str:
+def key(name: str | None) -> str:
     return "".join(c for c in (name or "").casefold() if c.isalnum())
 
 
@@ -17,38 +17,27 @@ def order(spots: list[str], rooms: list[str], first: str | None) -> list[dict[st
     stops: list[dict[str, str]] = []
     for kind, names in (("viewpoint", spots), ("room", rooms)):
         for name in names:
-            if _key(name) and _key(name) not in seen:
-                seen.add(_key(name))
+            if key(name) and key(name) not in seen:
+                seen.add(key(name))
                 stops.append({kind: name.strip()})
-    stops.sort(key=lambda stop: _key(name_of(stop)) != _key(first))  # stable: the rest keeps its order
+    stops.sort(key=lambda stop: key(name_of(stop)) != key(first))  # stable: the rest keeps its order
     return stops[:MAX_PHOTOS]
 
 
-def closer(stops: list[dict[str, str]]) -> list[dict]:
-    """The second trip: a full turn at the first saved spot, half turns at the others while photos are left."""
-    left = MAX_PHOTOS - len(stops)
-    plan: list[dict] = []
-    for number, stop in enumerate(stops):
-        extra = min(left, 3 if number == 0 else 1) if "viewpoint" in stop else 0
-        plan.append({**stop, "look_around": extra + 1} if extra else dict(stop))
-        left -= extra
+def around(stops: list[dict], looks: dict[str, str], sides: int) -> list[dict]:
+    """The same stops, looking all round. In a room that takes a saved spot: looks has the ones it saved itself."""
+    plan = []
+    for stop in stops:
+        look = looks.get(key(stop.get("room")))
+        if "viewpoint" in stop:
+            plan.append({"look_around": sides, **stop})
+        else:
+            plan.append({"viewpoint": look, "look_around": sides} if look else dict(stop))
     return plan
 
 
-def search(pet_spots: list[str], spots: list[str], rooms: list[str], last: str | None) -> list[list[dict]]:
-    """Trips to find a pet. Pet spots are aimed at a couch or a corner: one photo. Saved spots: all the way round. Rooms: the robot picks the place.
-
-    Where a camera saw it last comes first: every stop whose name has that area in it, so "Living room couch" belongs to "Living room".
-    """
-    seen: set[str] = set()
-    stops: list[dict] = []
-    for kind, names, photos in (("viewpoint", pet_spots, 1), ("viewpoint", spots, TURNS), ("room", rooms, 1)):
-        for name in names:
-            if _key(name) and _key(name) not in seen:
-                seen.add(_key(name))
-                stops.append({kind: name.strip()} | ({"look_around": photos} if photos > 1 else {}))
-    if _key(last):
-        stops.sort(key=lambda stop: _key(last) not in _key(name_of(stop)))
+def split(stops: list[dict]) -> list[list[dict]]:
+    """As many official trips as it takes, each with no more photos than one trip may have."""
     trips: list[list[dict]] = []
     left = 0
     for stop in stops:
@@ -61,16 +50,36 @@ def search(pet_spots: list[str], spots: list[str], rooms: list[str], last: str |
     return trips
 
 
-def pet_summary(found: str | None, last: str | None, photos: int, *, looked: bool) -> str:
-    """Never says that the pet is not at home: only that no photo shows it."""
+def search(pet_spots: list[str], spots: list[str], rooms: list[str], last: str | None, looks: dict[str, str] | None = None) -> list[list[dict]]:
+    """Trips to find a pet. Places the pet likes come first, seen only the way they were taught: at the couch, not at the wall behind the robot. Then all the way round everywhere else.
+
+    Where a camera saw it last comes before that: every stop whose name has that area in it, so "Living room couch" belongs to "Living room".
+    """
+    seen: set[str] = set()
+    stops: list[dict] = []
+    for kind, names in (("viewpoint", pet_spots), ("viewpoint", spots), ("room", rooms)):
+        for name in names:
+            if key(name) and key(name) not in seen:
+                seen.add(key(name))
+                stops.append({kind: name.strip()})
+    if key(last):
+        stops.sort(key=lambda stop: key(last) not in key(name_of(stop)))
+    liked = {key(name) for name in pet_spots}
+    return split([stop if key(stop.get("viewpoint")) in liked else around([stop], looks or {}, TURNS)[0] for stop in stops])
+
+
+def pet_summary(found: str | None, last: str | None, photos: int, *, looked: bool, taught: bool) -> str:
+    """Never says that the pet is not at home: only that no photo shows it. taught: someone showed it a place, such as the couch."""
     if found:
         return found
     text = f"No photo shows your pet. {photos} photos." if looked else f"Look at the {photos} photos yourself: without an AI Task AutoMatic cannot recognise a pet."
-    return f"{text} {last or 'No camera has seen it since Home Assistant started.'}"
+    hint = "" if taught else " It may not have seen the seat of your couch: show it under Configure > Teach it a place."
+    return f"{text} {last or 'No camera has seen it since Home Assistant started.'}{hint}"
 
 
 def name_of(stop: dict) -> str:
-    return str(stop.get("viewpoint") or stop.get("room") or "Somewhere")
+    name = str(stop.get("viewpoint") or stop.get("room") or "Somewhere").removeprefix(MINE)
+    return next((name.removesuffix(end) for end in ASIDE if name.endswith(end)), name)
 
 
 def reaction(alarm: str | None, *, siren: bool, sent: bool) -> str | None:

@@ -25,7 +25,7 @@ def eyes(hass, robot):
 
 
 async def test_the_whole_protocol(hass, robot, setup, finish):
-    rover, done, seen = await setup(ai_task="ai_task.eyes"), async_capture_events(hass, "auto_matic_finished"), async_capture_events(hass, "auto_matic_person")
+    rover, done, seen = await setup(ai_task="ai_task.eyes", clear_robot=True), async_capture_events(hass, "auto_matic_finished"), async_capture_events(hass, "auto_matic_person")
     eyes(hass, robot)
     robot.person_at = "Kitchen"
     await hass.services.async_call("auto_matic", "start", {"reason": "Kitchen window opened", "first": "kitchen"}, blocking=True)
@@ -34,7 +34,7 @@ async def test_the_whole_protocol(hass, robot, setup, finish):
     assert robot.trips[1][0] == {"viewpoint": "Kitchen", "look_around": 4}
     assert hass.states.get(SENSOR).state == "done" and hass.states.get(SENSOR).attributes["person"] == "Kitchen"
     photos = rover.run["photos"]
-    assert len(photos) == 10 and photos[3]["person"] and photos[3]["moved"] and not photos[0]["moved"]
+    assert len(photos) == 12 and photos[3]["person"] and photos[3]["moved"] and not photos[0]["moved"]
     assert seen[0].data["where"] == "Kitchen" and seen[0].data["by_robot"]
     assert done[0].data["summary"].startswith("Person seen: Kitchen.")
     titles = [c.data["title"] for c in rover.phones]
@@ -364,6 +364,23 @@ async def test_a_hanging_ai_does_not_hold_the_run(hass, robot, setup, finish):
     assert rover.state == "done" and len(calls) == 2 and "were not checked" in rover.phones[-1].data["message"]
 
 
+async def test_an_ai_that_is_slow_now_and_then_keeps_looking(hass, robot, setup, finish):
+    rover, calls = await setup(ai_task="ai_task.eyes", spots=["A", "B", "C", "D", "E", "F"], rooms=[]), []
+
+    async def sometimes(call):
+        calls.append(call)
+        if len(calls) % 3 == 1:
+            await asyncio.Event().wait()
+        return {"data": {"person": False, "note": "Empty"}}
+
+    hass.services.async_register("ai_task", "generate_data", sometimes, supports_response=SupportsResponse.ONLY)
+    with patch("custom_components.auto_matic.rover.AI_S", 0.05):
+        rover.start("quick", "Test")
+        await finish(rover)
+    unchecked = [p for p in rover.run["photos"] if p["note"] == "Not checked"]
+    assert len(unchecked) == len(rover.run["photos"]) // 2 > 2
+
+
 async def test_an_unexpected_error_reaches_the_phone(hass, robot, setup, finish):
     rover = await setup()
     with patch("custom_components.auto_matic.rover.store.sheet", side_effect=ValueError):
@@ -409,3 +426,138 @@ async def test_a_disarm_while_the_alarm_starts_is_not_a_failure(hass, robot, set
     hass.states.async_set("alarm_control_panel.mine", "disarmed")
     await ringing
     assert not any(c.data["title"] == "ALARM FAILED" for c in rover.phones)
+
+
+async def test_an_administrator_lets_it_save_spots_and_an_alarm_only_uses_them(hass, robot, setup, finish, hass_admin_user, hass_read_only_user):
+    rover = await setup(spots=[], rooms=["Kitchen", "Den"], room_spots=True, clear_robot=True)
+
+    async def look(user=None):
+        robot.trips.clear()
+        rover.start("quick", "Quick look", by=Context(user_id=user and user.id))
+        await finish(rover)
+        assert rover.state == "done" and {p["stop"] for p in rover.run["photos"]} == {"Kitchen", "Den"}
+        return [[(s.get("viewpoint") or s["room"], s.get("look_around", 1)) for s in trip] for trip in robot.trips]
+
+    once, all_round = [("Kitchen", 1), ("Den", 1)], [("AutoMatic Kitchen", 3), ("AutoMatic Den", 3)]
+    assert await look() == [once] and await look(hass_read_only_user) == [once] and not robot.spots
+    assert await look(hass_admin_user) == [once, all_round]
+    assert robot.saved == [("AutoMatic Kitchen", hass_admin_user.id), ("AutoMatic Den", hass_admin_user.id)]
+    assert await look() == [all_round]
+    robot.map = "map 2"  # a new map: the robot refuses the old spots
+    assert await look() == [all_round, once] and await look() == [once]
+    assert await look(hass_admin_user) == [once, all_round] and await look() == [all_round]
+
+
+async def test_without_a_yes_it_saves_no_spots_and_deletes_nothing(hass, robot, setup, finish, hass_admin_user):
+    rover = await setup(spots=[], rooms=["Kitchen"])
+    rover.start("quick", "Quick look", by=Context(user_id=hass_admin_user.id))
+    await finish(rover)
+    assert rover.state == "done" and not robot.saved and len(robot.roll) == 1
+
+
+async def test_the_button_passes_on_who_pressed_it(hass, robot, setup, finish, hass_admin_user):
+    rover = await setup(spots=[], rooms=["Kitchen"], room_spots=True)
+    button = next(s.entity_id for s in hass.states.async_all("button") if "quick" in s.entity_id)
+    await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True, context=Context(user_id=hass_admin_user.id))
+    await finish(rover)
+    assert robot.saved == [("AutoMatic Kitchen", hass_admin_user.id)] and len(rover.run["photos"]) == 4
+
+
+async def test_a_trip_that_fails_for_another_reason_keeps_the_spots(hass, robot, setup, finish):
+    rover = await setup(spots=[], rooms=["Kitchen"])
+    rover.looks, robot.error = {"kitchen": "AutoMatic Kitchen"}, "Battery is low"
+    rover.start("quick", "Quick look")
+    await finish(rover)
+    assert rover.state == "failed" and rover._known() == {"kitchen": "AutoMatic Kitchen"}
+
+
+async def test_right_after_a_restart_it_waits_for_the_map(hass, robot, setup, finish, monkeypatch):
+    monkeypatch.setattr("custom_components.auto_matic.rover.MAP_RETRY_S", 0)
+    rover = await setup()
+    robot.no_map = ["raised", "answered"]
+    rover.start("quick", "Quick look")
+    await finish(rover)
+    assert rover.state == "done" and len(robot.trips) == 3 and rover.run["photos"]
+    monkeypatch.setattr("custom_components.auto_matic.rover.MAP_WAIT_S", 0)
+    robot.no_map = ["answered"]
+    rover.start("quick", "Quick look")
+    await finish(rover)
+    assert rover.state == "failed" and "map has not loaded" in rover.run["error"] and len(robot.trips) == 4
+
+
+async def test_a_robot_that_someone_parked_does_not_have_to_dock_first(hass, robot, setup, finish, monkeypatch):
+    monkeypatch.setattr("custom_components.auto_matic.rover.PARKED_S", 0.02)
+    rover = await setup()
+    rover.start("quick", "Test")
+    await finish(rover)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    hass.states.async_set(ROBOT, "idle")
+    before = len(robot.trips)
+    async with asyncio.timeout(3):
+        rover.start("quick", "Test")
+        await finish(rover)
+    assert rover.state == "done" and len(robot.trips) > before
+
+
+async def test_the_next_trip_waits_until_the_robot_is_docked(hass, robot, setup, finish, monkeypatch, hass_admin_user):
+    rover = await setup(spots=[], rooms=["Kitchen", "Den"], room_spots=True)
+    robot.drive_s = 0.05
+    rover.start("quick", "Quick look", by=Context(user_id=hass_admin_user.id))
+    await finish(rover)
+    assert rover.state == "done" and len(rover.run["photos"]) == 8 and robot.refused == 0
+    await rover.find_pet()  # pressed while it still drives home
+    await finish(rover)
+    assert rover.state == "done" and robot.refused == 0
+    monkeypatch.setattr("custom_components.auto_matic.rover.DOCK_WAIT_S", 0)
+    rover.start("quick", "Quick look")
+    await finish(rover)
+    assert rover.state == "failed" and rover.run["error"] == "The robot is busy"  # it never came home: that integration's own words
+
+
+async def test_a_clean_is_not_waited_for(hass, robot, setup, finish):
+    rover = await setup()
+    hass.states.async_set("vacuum.robot", "cleaning")
+    rover.start("quick", "Quick look")
+    await finish(rover)
+    assert rover.state == "failed" and robot.refused == 1 and not robot.trips
+
+
+async def test_the_robot_never_fills_up_with_its_photos(hass, robot, setup, finish):
+    rover = await setup(clear_robot=True)
+    robot.roll = {f"theirs {n}" for n in range(6)}
+    for _ in range(3):
+        rover.start("quick", "Quick look")
+        await finish(rover)
+        assert rover.state == "done" and not rover.run["missed"]
+    assert len(robot.photos) > 10 and robot.roll == {f"theirs {n}" for n in range(6)}
+
+
+async def test_a_full_robot_says_so(hass, robot, setup, finish):
+    rover = await setup()
+    robot.roll = {f"theirs {n}" for n in range(10)}
+    rover.start("quick", "Quick look")
+    await finish(rover)
+    assert rover.state == "failed" and "delete some in the Matic app" in rover.phones[-1].data["message"] and len(robot.roll) == 10
+
+
+async def test_a_photo_that_stayed_on_the_robot_goes_with_the_next(hass, robot, setup, finish):
+    rover, robot.can_free = await setup(spots=["Hall"], rooms=[], clear_robot=True), False
+    rover.start("quick", "Quick look")
+    await finish(rover)
+    assert robot.roll
+    robot.can_free = True
+    rover.start("quick", "Quick look")
+    await finish(rover)
+    assert not robot.roll and not rover._spent
+
+
+async def test_a_no_is_asked_twice_and_a_yes_once(hass, robot, setup, finish):
+    rover, answers = await setup(spots=["Hall"], rooms=[], ai_task="ai_task.eyes"), iter([False, True, True, False, False])
+
+    async def look(_call):
+        return {"data": {"person": next(answers), "note": "x"}}
+
+    hass.services.async_register("ai_task", "generate_data", look, supports_response=SupportsResponse.ONLY)
+    rover.start("quick", "Quick look")
+    await finish(rover)
+    assert [p["person"] for p in rover.run["photos"]] == [True, True, False] and next(answers, None) is None

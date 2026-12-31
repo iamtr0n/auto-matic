@@ -14,29 +14,33 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.components.http.auth import async_sign_path
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import rules, store
+from . import matic, rules, store
 from .alert import Alert
 from .const import (
     ALARM_BUILT_IN,
     ALARM_EXISTING,
     CONF_AI,
     CONF_ALARM_MODE,
+    CONF_CLEAR,
     CONF_HAZARDS,
     CONF_KEEP_DAYS,
     CONF_PANEL,
     CONF_PET_SENSORS,
     CONF_PET_SPOTS,
     CONF_ROBOT,
+    CONF_ROOM_SPOTS,
     CONF_ROOMS,
     CONF_SPOTS,
     DEFAULTS,
@@ -45,12 +49,20 @@ from .const import (
     EVENT_PET,
     MATIC,
     MAX_MB,
+    MAX_PHOTOS,
     PHOTO_TAKEN,
+    SIDES,
     TRIP,
+    TURNS,
 )
 
 _LOGGER = logging.getLogger(__name__)
-AI_S, AI_TRIES = 60, 2  # seconds for one photo, and how often it may run out of time in one run
+NO_MAP = "photo_tour_rooms_unavailable"  # that integration's reason while the robot's map is not loaded
+NO_PHOTO = "photo_tour_no_photo"
+MAP_WAIT_S, MAP_RETRY_S = 120, 5
+DOCK_WAIT_S, DOCK_POLL_S = 300, 1
+PARKED_S = 20  # standing still this long after a trip: it is not on its way home, someone drove it there
+AI_S, AI_TRIES = 60, 2  # seconds for one photo, and how often in a row it may run out of time
 QUESTION = (
     "This photo was taken by a small robot on the floor of a home. person: is a real human in it, or any part of one? "
     "People may stand, sit, or lie on a couch or bed, be far away and small, half hidden behind furniture, or show only legs, feet, an arm or a hand. "
@@ -65,6 +77,11 @@ PET_QUESTION = (
     "This photo was taken by a small robot on the floor of a home, looking for the family's dog or cat. pet: is a real animal in it, also partly visible, far away, "
     "against a bright window, curled up on a couch or bed, under furniture or in a crate? Toys, statues and pictures do not count. person: is a real person visible? "
     "note: at most 12 words, what the animal does and where, or what stands out."
+)
+PET_CLOSER = (
+    "This is the upper part of a photo taken by a small robot on the floor of a home, looking up, to find the family's dog or cat. pet: is any part of a real animal in it? "
+    "Often only a part shows: the back end, legs, a tail, ears or a furry back above the edge of a couch or bed, or a dark or pale shape in front of a bright window. Look along the top edge of every couch and at every seat. "
+    "Not a pet: toys, statues, pictures, pillows and blankets. person: is a real person visible? note: at most 12 words, what the animal does and where, or what stands out."
 )
 PET_STRUCTURE = {**STRUCTURE, "pet": {"description": "A real animal is visible", "required": True, "selector": {"boolean": {}}}}
 
@@ -81,9 +98,78 @@ class Rover:
         self.run: dict[str, Any] | None = None
         self.panel: Any = None  # the built-in alarm, when that was chosen
         self.pet_last: tuple[str, datetime] | None = None  # shortcut: forgotten when Home Assistant restarts, read the recorder when that matters
+        self.looks: dict[str, str] = {}  # room -> the spot it saved there
+        self._stale: set[str] = set()  # rooms whose spot was refused: redrawn, another map, or a no-go zone since
+        self._saving: list[asyncio.Task] = []
+        self._by: Context | None = None  # the person who started this run
+        self._looks_file: Store = Store(hass, 1, f"{DOMAIN}.looks")
+        self._spent: set[str] = set()  # photos of its own trips that are still on the robot
+        self._freeing: asyncio.Task | None = None
+        self._sent_out = False  # its last trip may not be back on the dock yet
         self._pet: asyncio.Future[str] | None = None  # set while the robot looks for the pet
         self._task: asyncio.Task | None = None
         self._listeners: set[Callable[[], None]] = set()
+
+    # ── looking around in a room: from a spot it saved there ──
+    async def load(self) -> None:
+        self.looks = await self._looks_file.async_load() or {}
+
+    def _known(self) -> dict[str, str]:
+        return {room: spot for room, spot in self.looks.items() if room not in self._stale}
+
+    @callback
+    def _learn(self, room: str) -> None:
+        """It stands in a room, in a place it chose itself. Only an administrator may save that, so only when one started this run."""
+        if self.config[CONF_ROOM_SPOTS] and self._by and rules.key(room) not in self._known():
+            self._saving.append(self.entry.async_create_task(self.hass, self._save(room, self._by)))
+
+    async def _save(self, room: str, who: Context) -> None:
+        if spot := await matic.async_save_room(self.hass, self.config[CONF_ROBOT], room, who):
+            self.looks = {**self.looks, rules.key(room): spot}
+            self._stale.discard(rules.key(room))
+            self._looks_file.async_delay_save(lambda: self.looks, 5)
+
+    @callback
+    def _free(self, photo_id: str) -> None:
+        """The robot holds about ten photos and then takes no more without a word, so each goes as soon as Home Assistant has it."""
+        if not self.config[CONF_CLEAR]:
+            return
+        self._spent.add(photo_id)
+
+        async def free() -> None:
+            while batch := set(self._spent):
+                if not await matic.async_free(self.hass, self.config[CONF_ROBOT], batch):
+                    return
+                self._spent -= batch
+
+        if self._freeing is None or self._freeing.done():
+            self._freeing = self.entry.async_create_background_task(self.hass, free(), "auto_matic free the robot")
+
+    async def _look_around(self, run: dict[str, Any], stops: list[dict[str, Any]], sides: int, phase: str) -> None:
+        """Every stop from all sides. A room it did not know yet gets one photo first, and the look around right after."""
+        known = self._known()
+        for trip in rules.split(rules.around(stops, known, sides)):
+            before = len(run["photos"])
+            try:
+                await self._trip(run, trip, phase)
+            except (HomeAssistantError, vol.Invalid) as err:
+                rooms = {known[rules.key(s["room"])]: s for s in stops if rules.key(s.get("room")) in known}
+                refused = {rules.key(rooms[s["viewpoint"]]["room"]) for s in trip if s.get("viewpoint") in rooms}
+                if not refused or len(run["photos"]) > before:
+                    raise
+                # Rooms were redrawn or a no-go zone was added since: do it the simple way, which can also save new spots.
+                _LOGGER.warning("Could not look around: %s", matic.words(err))
+                known = {k: v for k, v in known.items() if k not in refused}
+                self._stale |= refused
+                try:
+                    await self._trip(run, [rooms.get(s.get("viewpoint"), s) for s in trip], phase)
+                except (HomeAssistantError, vol.Invalid):
+                    self._stale -= refused  # it was not the spots
+                    raise
+        now = self._known()
+        learned = [s for s in stops if "room" in s and rules.key(s["room"]) in now.keys() - known.keys()]
+        for trip in rules.split(rules.around(learned, now, sides)):
+            await self._trip(run, trip, phase)
 
     # ── what entities show ──
     @callback
@@ -151,7 +237,11 @@ class Rover:
     def pet_where(self) -> str | None:
         return f"Last seen by a camera: {self.pet_last[0]}, {self.pet_last[1]:%H:%M}." if self.pet_last else None
 
-    async def find_pet(self) -> None:
+    def _pet_text(self, run: dict[str, Any]) -> str:
+        taught = bool(self.config[CONF_PET_SPOTS] or self.config[CONF_SPOTS])
+        return rules.pet_summary(run.get("pet"), self.pet_where(), len(run["photos"]), looked=bool(self.config.get(CONF_AI)), taught=taught)
+
+    async def find_pet(self, by: Context | None = None) -> None:
         """The cameras first. The robot only leaves its dock when none of them sees the pet."""
         if self.running:
             raise HomeAssistantError("The robot is already out")
@@ -159,13 +249,13 @@ class Rover:
             self.hass.bus.async_fire(EVENT_PET, {"where": where, "note": "", "image": None, "by_robot": False})
             await self.alert.push("Find the pet", f"{where}: a camera sees it right now.")
             return
-        self.start("pet", "Find the pet")
+        self.start("pet", "Find the pet", by=by)
 
     async def _search(self, run: dict[str, Any]) -> None:
         """Trip after trip until a photo or a camera has the pet. Every trip that is not needed any more is ended."""
-        trips = rules.search(self.config[CONF_PET_SPOTS], self.config[CONF_SPOTS], self.config[CONF_ROOMS], self.pet_last and self.pet_last[0])
+        trips = rules.search(self.config[CONF_PET_SPOTS], self.config[CONF_SPOTS], self.config[CONF_ROOMS], self.pet_last and self.pet_last[0], self._known())
         if not trips:
-            raise HomeAssistantError("No spots or rooms are set up")
+            raise HomeAssistantError("No rooms or places are set up")
         self.publish("find_pet")
         self._pet = self.hass.loop.create_future()
         try:
@@ -186,7 +276,7 @@ class Rover:
         finally:
             self._pet = None
         shown = next((p for p in reversed(run["photos"]) if p.get("pet")), None)
-        text = rules.pet_summary(run["pet"], self.pet_where(), len(run["photos"]), looked=bool(self.config.get(CONF_AI)))
+        text = self._pet_text(run)
         if run["pet"]:
             self.hass.bus.async_fire(EVENT_PET, {"where": shown["stop"] if shown else self.pet_last and self.pet_last[0], "note": shown["note"] if shown else "", "image": None, "by_robot": bool(shown)})
         await self.alert.push(run["what"], text, self.url(run["id"], "mid", shown["file"]) if shown else None, urgent=not run["pet"])
@@ -206,12 +296,13 @@ class Rover:
         return area.name if area else None
 
     @callback
-    def start(self, kind: str, what: str, *, first: str | None = None, minutes: int = 0, sent: bool = False) -> None:
+    def start(self, kind: str, what: str, *, first: str | None = None, minutes: int = 0, sent: bool = False, by: Context | None = None) -> None:
         """kind: protocol, quick, patrol or pet. sent: a trigger did this, not a person's button."""
         if self.running:
             if not (sent and self.run and not self.run["sent"]):  # an alarm goes before a round someone asked for
                 raise HomeAssistantError("The robot is already out")
             self._task.cancel()  # type: ignore[union-attr]
+        self._by = by if by and by.user_id else None
         now = dt_util.now()
         if self.run and now.strftime("%Y%m%d-%H%M%S") == self.run["id"]:
             now += timedelta(seconds=1)  # every run its own folder
@@ -247,26 +338,32 @@ class Rover:
                 return
             stops = rules.order(self.config[CONF_SPOTS], self.config[CONF_ROOMS], run["first"])
             if not stops:
-                raise HomeAssistantError("No spots or rooms are set up")
+                raise HomeAssistantError("No rooms or places are set up")
             self.publish("quick_look")
-            await self._trip(run, stops, "quick")
-            first = list({p["stop"]: p for p in reversed(run["photos"])}.values())[::-1]
-            if await self.hass.async_add_executor_job(store.sheet, folder, first):
+            if run["kind"] == "protocol":  # something happened: first one fast photo of everywhere
+                await self._trip(run, stops, "quick")
+            else:
+                await self._look_around(run, stops, SIDES, "quick")
+            shown: dict[str, dict[str, Any]] = {}  # one photo of each area, the one with a person when there is one
+            for photo in run["photos"]:
+                if photo["stop"] not in shown or (photo["person"] and not shown[photo["stop"]]["person"]):
+                    shown[photo["stop"]] = photo
+            if await self.hass.async_add_executor_job(store.sheet, folder, list(shown.values())):
                 await self.alert.push(run["what"], f"Quick look. {rules.summary(run['photos'], len(run['missed']), None, looked=bool(self.config.get(CONF_AI)))}", self.url(run["id"], "full", "areas.jpg"), urgent=run["sent"])
             if run["kind"] == "protocol":
                 self.publish("closer_look")
-                await self._trip(run, rules.closer(stops), "closer")
+                await self._look_around(run, stops, TURNS if len(stops) * TURNS <= MAX_PHOTOS else SIDES, "closer")
             end = monotonic() + minutes * 60
             while run["kind"] == "patrol" and monotonic() < end:
                 self.publish("patrol")
-                await self._trip(run, stops, "patrol")
+                await self._look_around(run, stops, SIDES, "patrol")
         except asyncio.CancelledError:
             state = "stopped"
             await asyncio.shield(self._quietly_home())
             raise
         except HomeAssistantError as err:
-            run["error"], state = str(err), "failed"
-            await self.alert.push(run["what"], f"The robot could not look: {err}", urgent=run["sent"])
+            run["error"], state = matic.words(err), "failed"
+            await self.alert.push(run["what"], f"The robot could not look: {run['error']}", urgent=run["sent"])
         except Exception:
             run["error"], state = "Unexpected error, see the log", "failed"
             _LOGGER.exception("Run failed")
@@ -291,7 +388,7 @@ class Rover:
             self.publish(state)
         text = rules.summary(run["photos"], len(run["missed"]), run["error"], looked=bool(self.config.get(CONF_AI)))
         if run["kind"] == "pet" and not run["error"]:
-            text = rules.pet_summary(run.get("pet"), self.pet_where(), len(run["photos"]), looked=bool(self.config.get(CONF_AI)))
+            text = self._pet_text(run)
         self.hass.bus.async_fire(EVENT_FINISHED, {"id": run["id"], "state": state, "summary": text, "photos": len(run["photos"])})
         if run["kind"] not in ("quick", "pet") and state == "done":
             await self.alert.push(run["what"], text, self.url(run["id"], "full", "areas.jpg") if run["photos"] else None)
@@ -300,14 +397,32 @@ class Rover:
         await self.hass.async_add_executor_job(store.prune, self.root, int(self.config[CONF_KEEP_DAYS]), MAX_MB)
 
     # ── one official photo trip ──
+    async def _docked(self) -> None:
+        """Every trip ends with a drive home, and that integration takes no new trip before the robot is there. An alarm that breaks off a round waits here too."""
+        now = monotonic()
+        end, parked = now + DOCK_WAIT_S, now + PARKED_S
+        while (state := self.hass.states.get(self.config[CONF_ROBOT])) and state.state in (("returning", "idle") if self._sent_out else ("returning",)):
+            if monotonic() >= (parked if state.state == "idle" else end):
+                break  # the trip itself says what is wrong
+            await asyncio.sleep(DOCK_POLL_S)
+        self._sent_out = False
+
     async def _trip(self, run: dict[str, Any], stops: list[dict[str, Any]], phase: str) -> None:
+        await self._docked()
         if hazard := self._hazard():
             raise HomeAssistantError(f"It stays on its dock: {hazard}")
         robot, line = self.config[CONF_ROBOT], asyncio.Queue()
+        if await matic.async_problem(self.hass):
+            raise HomeAssistantError("The connection to the robot is missing. See Settings > Repairs.")
+        if (state := self.hass.states.get(robot)) is None or state.state == "unavailable":
+            raise HomeAssistantError("The robot is not connected. Is it on and on your Wi-Fi?")
 
         @callback
         def taken(event: Event) -> None:
             if event.data.get("entity_id") == robot:
+                if "viewpoint" not in event.data:
+                    self._learn(rules.name_of(event.data))
+                self._free(event.data["photo_id"])
                 line.put_nowait(dict(event.data))
 
         async def look() -> None:
@@ -319,20 +434,41 @@ class Rover:
 
         unsub, looking = self.hass.bus.async_listen(PHOTO_TAKEN, taken), self.hass.async_create_background_task(look(), "auto_matic photos")
         try:
-            answer = await self.hass.services.async_call(
-                MATIC, TRIP,
-                {"entity_id": robot, "stops": stops, "full_resolution": True, "report_failures": True, "skip_cooldown": True},
-                blocking=True, return_response=True,
-            )
+            self._sent_out = True
+            result = await self._drive(stops)
             line.put_nowait(None)
-            await looking
+            await asyncio.gather(looking, *self._saving, return_exceptions=True)
+            self._saving.clear()
         finally:
             unsub()
             looking.cancel()
-        result = ((answer or {}).get("robots") or [{}])[0]
-        run["missed"] += [{"stop": rules.name_of(m), "why": m.get("message")} for m in result.get("missed") or []]
+        missed = result.get("missed") or []
+        if missed and not result.get("photos") and all(m.get("reason") == NO_PHOTO for m in missed):
+            raise HomeAssistantError("The robot went there but took no photos. It holds only about ten, so it is probably full: delete some in the Matic app, or let AutoMatic delete its own under Configure > Rooms and places.")
+        run["missed"] += [{"stop": rules.name_of(m), "why": m.get("message")} for m in missed]
         if error := result.get("error"):
             raise HomeAssistantError(error.get("message") or error.get("reason") or "The trip ended early")
+
+    async def _drive(self, stops: list[dict[str, Any]]) -> dict[str, Any]:
+        """Ask for the trip. For about a minute after Home Assistant starts the robot's map is still loading. An alarm can come in that minute, so wait for the map."""
+        end = monotonic() + MAP_WAIT_S
+        while True:
+            try:
+                answer = await self.hass.services.async_call(
+                    MATIC, TRIP,
+                    {"entity_id": self.config[CONF_ROBOT], "stops": stops, "full_resolution": True, "report_failures": True, "skip_cooldown": True},
+                    blocking=True, return_response=True,
+                )
+            except HomeAssistantError as err:
+                if err.translation_key != NO_MAP:
+                    raise
+            else:
+                result = ((answer or {}).get("robots") or [{}])[0]
+                if (result.get("error") or {}).get("reason") != NO_MAP or result.get("photos"):
+                    return result
+            if monotonic() >= end:
+                raise HomeAssistantError("The robot's map has not loaded. Is the robot on and on your Wi-Fi? Try again in a few minutes.")
+            await asyncio.sleep(MAP_RETRY_S)
 
     async def _fetch(self, url: str) -> bytes:
         """The photo from the robot integration's own signed link, on this server."""
@@ -371,24 +507,37 @@ class Rover:
             return
         pet = run["kind"] == "pet"
         try:
-            async with asyncio.timeout(AI_S):
-                answer = await self.hass.services.async_call(
-                    "ai_task", "generate_data",
-                    {
-                        "task_name": "auto_matic", "entity_id": entity, "instructions": PET_QUESTION if pet else QUESTION, "structure": PET_STRUCTURE if pet else STRUCTURE,
-                        "attachments": [{"media_content_id": f"media-source://{DOMAIN}/{run['id']}/{photo['file']}", "media_content_type": "image/jpeg"}],
-                    },
-                    blocking=True, return_response=True,
-                )
-            found = answer["data"]  # type: ignore[index]
-            photo["person"], photo["note"] = found.get("person") is True, str(found.get("note") or "")[:120]
-            if pet:
-                photo["pet"] = found.get("pet") is True
+            # A model does not say the same every time. On real photos it missed one person in five, and never saw one in an empty room: ask again after a no.
+            await self._ask_once(run, photo, entity, f"media-source://{DOMAIN}/{run['id']}/{photo['file']}", PET_QUESTION if pet else QUESTION, pet=pet)
+            if pet and not photo["pet"]:  # also when it saw a person: the pet is often with them. Zoomed in, because it found a real dog there that it never saw in the whole photo.
+                await self.hass.async_add_executor_job(store.zoom, self.root / run["id"], photo["file"])
+                await self._ask_once(run, photo, entity, f"media-source://{DOMAIN}/{run['id']}/zoom/{photo['file']}", PET_CLOSER, pet=True)
+            elif not pet and not photo["person"]:
+                await self._ask_once(run, photo, entity, f"media-source://{DOMAIN}/{run['id']}/{photo['file']}", QUESTION, pet=False)
         except Exception as err:  # noqa: BLE001 - the photos go on without it
-            photo["note"] = rules.NOT_CHECKED
+            if not photo["note"]:
+                photo["note"] = rules.NOT_CHECKED
             if isinstance(err, TimeoutError):
                 run["ai_timeouts"] = run.get("ai_timeouts", 0) + 1
             _LOGGER.warning("AI Task could not look at a photo: %r", err)
+
+    async def _ask_once(self, run: dict[str, Any], photo: dict[str, Any], entity: str, picture: str, question: str, *, pet: bool) -> None:
+        async with asyncio.timeout(AI_S):
+            answer = await self.hass.services.async_call(
+                "ai_task", "generate_data",
+                {
+                    "task_name": "auto_matic", "entity_id": entity, "instructions": question, "structure": PET_STRUCTURE if pet else STRUCTURE,
+                    "attachments": [{"media_content_id": picture, "media_content_type": "image/jpeg"}],
+                },
+                blocking=True, return_response=True,
+            )
+        found = answer["data"]  # type: ignore[index]
+        if not photo["note"] or found.get("person") is True or (pet and found.get("pet") is True):  # a second "no" does not wipe what the first look saw
+            photo["note"] = str(found.get("note") or "")[:120]
+        run["ai_timeouts"] = 0  # a small model sometimes rambles until the time is up, that is not a hang
+        photo["person"] = photo["person"] or found.get("person") is True
+        if pet:
+            photo["pet"] = found.get("pet") is True
 
     def url(self, run_id: str, size: str, name: str) -> str:
         return f"/api/{DOMAIN}/photo/{run_id}/{size}/{name}"

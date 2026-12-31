@@ -43,6 +43,14 @@ def keep(folder: Path, number: int, photo: bytes) -> str:
     return f"{number:02}.{suffix}"
 
 
+def zoom(folder: Path, name: str) -> None:
+    """The upper middle of a photo, twice as large: seen from the floor, a pet on a couch is only a small shape up there."""
+    with Image.open(folder / "full" / name) as photo:
+        wide, high = photo.size
+        part = photo.convert("RGB").crop((wide // 4, 0, wide * 3 // 4, high // 2))
+    _replace(folder / "zoom" / small(name), _jpeg(part.resize((960, 960 * part.height // part.width), Image.Resampling.LANCZOS), 88))
+
+
 def small(name: str) -> str:
     """The name of the copies of a photo."""
     return f"{Path(name).stem}.jpg"
@@ -50,7 +58,7 @@ def small(name: str) -> str:
 
 def path(root: Path, run: str, size: str, name: str) -> Path | None:
     """A photo by the names in a request, or None. Nothing outside the folder can be named."""
-    if not RUN.match(run) or not NAME.match(name) or size not in ("full", *SIZES):
+    if not RUN.match(run) or not NAME.match(name) or size not in ("full", "zoom", *SIZES):
         return None
     if name == "areas.jpg":
         found = root / run / name

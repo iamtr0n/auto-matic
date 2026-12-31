@@ -1,5 +1,6 @@
 """A made-up home: a simulated robot that follows the contract of matic_robot.run_photo_tour, and drawn photos."""
 
+import asyncio
 import io
 from datetime import UTC, datetime
 from unittest.mock import patch
@@ -7,6 +8,7 @@ from unittest.mock import patch
 import pytest
 import voluptuous as vol
 from homeassistant.core import SupportsResponse
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.setup import async_setup_component
 from PIL import Image, ImageDraw, ImageEnhance
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
@@ -39,7 +41,7 @@ def picture(person: bool = False, light: float = 1) -> bytes:
     return out.getvalue()
 
 
-# The official action's stop: a room, or a saved spot with 1 to 4 photos around it.
+# The official action's stop: a room, or a saved spot with 1 to 4 photos around it. Exact positions are for administrators only, so AutoMatic does not use them.
 STOP = vol.Any(
     vol.Schema({vol.Required("viewpoint"): str, vol.Optional("look_around"): vol.All(int, vol.Range(1, 4))}),
     vol.Schema({vol.Required("room"): str}),
@@ -55,25 +57,93 @@ class Robot:
         self.hass, self.trips, self.person_at, self.miss, self.error, self.hold = hass, [], None, None, None, None
         self.pet_at = None  # (spot, turn)
         self.pets: set[str] = set()
+        self.at, self.map = None, "map 1"
         self.photos: dict[str, bytes] = {}
-        self.docks = async_mock_service(hass, "vacuum", "return_to_base")
+        self.roll: set[str] = set()  # photos on the robot: it holds ten and then takes no more
+        self.can_free, self.refused = True, 0
+        self.saved, self.refuse, self.no_map = [], None, []  # no_map: how each next trip says that the map is not loaded
+        hass.services.async_register("matic_robot", "save_photo_viewpoint", self.save, vol.Schema({vol.Required("entity_id"): str, vol.Required("name"): str, **{vol.Optional(k): vol.Coerce(float) for k in ("x", "y", "heading")}}))
+        hass.services.async_register("matic_robot", "delete_photo_viewpoint", self.forget, vol.Schema({vol.Required("entity_id"): str, vol.Required("viewpoint"): str}))
+        self.spots: dict[str, tuple] = {}  # saved in a test: name -> room and map
+        self.docks, self.drive_s = [], 0.01  # how long the way home takes
+        hass.services.async_register("vacuum", "return_to_base", self.dock)
         hass.services.async_register("matic_robot", "run_photo_tour", self.trip, TRIP, supports_response=SupportsResponse.OPTIONAL)
         hass.states.async_set(ROBOT, "docked")
 
+    async def free(self, _hass, _robot, photos):
+        if self.can_free:
+            self.roll -= photos
+        return self.can_free
+
+    async def _admin(self, call):
+        """The real one checks this first: nobody, or somebody without rights, may not change its spots."""
+        user = await self.hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
+        if user is None or not user.is_admin:
+            raise Unauthorized(context=call.context)
+
+    async def forget(self, call):
+        await self._admin(call)
+        del self.spots[call.data["viewpoint"]]
+
+    async def save(self, call):
+        await self._admin(call)
+        if call.data["name"] in self.spots:
+            raise HomeAssistantError("taken", translation_domain="matic_robot", translation_key="viewpoint_name_taken")
+        if self.refuse:
+            raise HomeAssistantError(self.refuse)
+        self.saved.append((call.data["name"], call.context.user_id))
+        self.spots[call.data["name"]] = (self.at, self.map)
+
+    async def dock(self, call):
+        self.docks.append(call)
+        self.go_home()
+
+    def go_home(self):
+        """The real one is only sent on its way: it reports docked a while later."""
+        if self.hass.states.get(ROBOT).state != "docked":
+            self.hass.states.async_set(ROBOT, "returning")
+            self.hass.async_create_background_task(self.drive_home(), "drive home")
+
+    async def drive_home(self):
+        await asyncio.sleep(self.drive_s)
+        self.hass.states.async_set(ROBOT, "docked")
+
     async def trip(self, call):
+        """The real one takes no trip while it cleans or drives home, and drives home after every trip."""
+        if self.hass.states.get(ROBOT).state in ("cleaning", "paused", "returning"):
+            self.refused += 1
+            return {"robots": [{"entity_id": ROBOT, "photos": [], "missed": [], "error": {"reason": "photo_tour_robot_busy", "message": "The robot is busy"}}]}
+        answer = await self.visit(call)
+        self.go_home()
+        return answer
+
+    async def visit(self, call):
         self.trips.append(call.data["stops"])
         answer = {"entity_id": ROBOT, "photos": [], "missed": []}
+        if self.no_map:
+            if self.no_map.pop(0) == "raised":
+                raise HomeAssistantError("photo_tour_rooms_unavailable", translation_domain="matic_robot", translation_key="photo_tour_rooms_unavailable")
+            return {"robots": [answer | {"error": {"reason": "photo_tour_rooms_unavailable", "message": "No map"}}]}
         if self.error:
             return {"robots": [answer | {"error": {"reason": "photo_tour_low_battery", "message": self.error}}]}
+        for name in (stop.get("viewpoint", "") for stop in call.data["stops"]):
+            if name.startswith("AutoMatic ") and self.spots.get(name, (0, 0))[1] != self.map:
+                raise HomeAssistantError("viewpoint_other_floor", translation_domain="matic_robot", translation_key="viewpoint_other_floor")
+        self.hass.states.async_set(ROBOT, "idle")
         for stop in call.data["stops"]:
             if self.hold:
                 await self.hold.wait()
             name = stop.get("viewpoint") or stop["room"]
+            self.at = name
             if name == self.miss:
                 answer["missed"].append({**stop, "reason": "photo_tour_no_arrival", "message": "It could not get there"})
                 continue
             for turn in range(stop.get("look_around", 1)):
+                if len(self.roll) >= 10:
+                    answer["missed"].append({**stop, "reason": "photo_tour_no_photo", "message": "No photo"})
+                    break
                 number = f"p{len(self.photos)}"
+                self.roll.add(number)
                 url = f"/api/matic_robot/photo/E/{number}"
                 self.photos[url] = picture(person=name == self.person_at and len(self.trips) == 2 and turn == 0)
                 if self.pet_at == (name, turn):
@@ -82,12 +152,16 @@ class Robot:
                 photo = {**where, "photo_id": number, "captured_at": datetime.now(UTC).isoformat(), "url": url}
                 answer["photos"].append(photo)
                 self.hass.bus.async_fire("matic_robot_photo_taken", {"entity_id": ROBOT, **photo})
+                await asyncio.sleep(0)
         return {"robots": [answer]}
 
 
 @pytest.fixture
-async def robot(hass):
-    return Robot(hass)
+async def robot(hass, monkeypatch):
+    robot = Robot(hass)
+    monkeypatch.setattr("custom_components.auto_matic.matic.async_free", robot.free)
+    monkeypatch.setattr("custom_components.auto_matic.rover.DOCK_POLL_S", 0.005)
+    return robot
 
 
 @pytest.fixture

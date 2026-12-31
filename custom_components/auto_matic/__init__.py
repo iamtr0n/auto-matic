@@ -17,11 +17,14 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .const import ALARM_EXISTING, CONF_ALARM_MODE, CONF_PANEL, CONF_PERSON_SENSORS, CONF_PET_SENSORS, DOMAIN, PLATFORMS
+from . import matic
+from .const import ALARM_EXISTING, CONF_ALARM_MODE, CONF_PANEL, CONF_PERSON_SENSORS, CONF_PET_SENSORS, DOMAIN, MATIC_IN_HACS, PLATFORMS
 from .http import PhotoView, allowed, ws_runs
 from .rover import Rover
 
@@ -52,16 +55,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def start(call: ServiceCall) -> None:
         # From an automation there is no user: that is a trigger, not somebody's button.
-        rover().start("protocol", call.data["reason"], first=call.data.get("first"), sent=call.context.user_id is None)
+        rover().start("protocol", call.data["reason"], first=call.data.get("first"), sent=call.context.user_id is None, by=call.context)
 
     async def quick_look(call: ServiceCall) -> None:
-        rover().start("quick", "Quick look", first=call.data.get("first"))
+        rover().start("quick", "Quick look", first=call.data.get("first"), by=call.context)
 
     async def patrol(call: ServiceCall) -> None:
-        rover().start("patrol", "Patrol", minutes=call.data["minutes"])
+        rover().start("patrol", "Patrol", minutes=call.data["minutes"], by=call.context)
 
-    async def find_pet(_call: ServiceCall) -> None:
-        await rover().find_pet()
+    async def find_pet(call: ServiceCall) -> None:
+        await rover().find_pet(call.context)
 
     async def stop(_call: ServiceCall) -> None:
         await rover().stop()
@@ -101,6 +104,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> bool:
     rover = entry.runtime_data = Rover(hass, entry)
+    await rover.load()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     @callback
@@ -131,6 +135,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> boo
         if old and new and {old.state, new.state} == {"off", "on"}:  # not a camera that comes back online
             rover.pet_seen(new.entity_id, now=new.state == "on")
 
+    async def connected(_now=None) -> None:
+        """AutoMatic itself, its alarm and its gallery work without the robot. Say it when the connection is gone, before it is needed."""
+        if missing := await matic.async_problem(hass):
+            ir.async_create_issue(hass, DOMAIN, "connection", is_fixable=False, severity=ir.IssueSeverity.ERROR, translation_key=missing, translation_placeholders={"hacs": MATIC_IN_HACS})
+        else:
+            ir.async_delete_issue(hass, DOMAIN, "connection")
+
+    entry.async_on_unload(async_at_started(hass, connected))
+    entry.async_on_unload(async_track_time_interval(hass, connected, timedelta(minutes=5)))
     # Old photos also go when the robot never runs.
     entry.async_create_background_task(hass, rover.prune(), "auto_matic prune")
     entry.async_on_unload(async_track_time_interval(hass, rover.prune, timedelta(days=1)))

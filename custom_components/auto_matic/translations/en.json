@@ -3,17 +3,21 @@
     "step": {
       "user": {
         "title": "1 of 3: Your robot",
-        "description": "![A robot drives through a living room and looks around]({picture})\n\nThe robot and its rooms are filled in when they are known. Remove the rooms where it should not take photos.\n\nBefore the first run, turn on **Allow photo trips**: Matic Map > Robot settings > Photo privacy.",
+        "description": "![A robot drives through a living room and looks around]({picture})\n\nThe robot drives to these rooms and looks around in each. They are filled in from its map. Remove the ones where it should not take photos.",
         "data": {
           "robot": "Robot",
           "rooms": "Rooms",
-          "spots": "Saved spots (optional)",
-          "hazards": "Stay on the dock while one of these is on (optional)"
+          "hazards": "Stay on the dock while one of these is on (optional)",
+          "photos": "Let the robot drive around and take photos",
+          "room_spots": "Look all the way round in each room",
+          "clear_robot": "Delete AutoMatic's own photos from the robot"
         },
         "data_description": {
-          "rooms": "One photo per room. The robot picks the place itself.",
-          "spots": "Better photos, and the robot turns around there. Type the names exactly as in Matic Map > Photos, in the order to visit.",
-          "hazards": "Smoke, gas, carbon monoxide or water leak sensors."
+          "rooms": "That is all it needs to start. The robot picks where to stand.",
+          "hazards": "Smoke, gas, carbon monoxide or water leak sensors.",
+          "photos": "Needed for everything AutoMatic does. Off until you say yes. Photos only, never video. They stay in your Home Assistant unless you choose a cloud AI later. In the Matic app, **Share robot debugging data** can stay off: AutoMatic does not need it.",
+          "room_spots": "Without this the robot takes one photo per room and can miss people. With it, the first time an administrator presses **Quick look**, AutoMatic saves one photo spot per room in the Matic integration, named like \"AutoMatic Kitchen\". From then on it turns around there, also when an alarm sends it.",
+          "clear_robot": "Recommended. The robot holds only about ten photos and then takes no more, without a word. With this, each photo AutoMatic took is deleted from the robot and the Matic app as soon as Home Assistant has it. Photos taken by anyone else are never touched."
         }
       },
       "alarm": {
@@ -68,16 +72,20 @@
       }
     },
     "error": {
-      "no_stops": "Enter at least one saved spot or room.",
+      "no_stops": "Choose at least one room.",
       "no_panel": "Choose your alarm.",
-      "no_people": "Choose who has to be away."
+      "no_people": "Choose who has to be away.",
+      "photos_still_off": "The robot did not accept it yet. Wait until its map has loaded and try again, or continue without and turn it on later: Settings > Devices & services > Matic (Unofficial) > Configure > Photo privacy."
     },
     "abort": {
-      "no_matic": "Install Matic (Unofficial) 0.6 or newer first, and pair your robot.",
+      "not_installed": "AutoMatic reaches your robot through a free integration by ProspectOre, **Matic (Unofficial)**. Install it once:\n\n1. [Open it in HACS]({hacs}), turn on **pre-releases** and download version **0.6** or newer.\n2. Restart Home Assistant.\n3. [Pair your robot](/config/integrations/dashboard/add?domain=matic_robot).\n\nThen add AutoMatic again.",
+      "not_paired": "The connection is installed, your robot is not in it yet. [Pair your robot](/config/integrations/dashboard/add?domain=matic_robot).\n\nThen add AutoMatic again.",
+      "not_running": "The integration **Matic (Unofficial)** did not start. Is the robot on and on your Wi-Fi? Wait a minute, then look at [the integration](/config/integrations/integration/matic_robot).\n\nThen add AutoMatic again.",
+      "too_old": "AutoMatic needs **Matic (Unofficial) 0.6** or newer. [Open it in HACS]({hacs}), turn on **pre-releases**, update and restart Home Assistant.\n\nThen add AutoMatic again.",
       "single_instance_allowed": "Already set up."
     },
     "create_entry": {
-      "next": "![The robot is ready]({picture})\n\n**Ready.** Three things to do now:\n\n1. On a dashboard: Edit > Add card > **AutoMatic**.\n2. While you are at home, press **Quick look**.\n3. Do you have a dog or cat? Open **Configure > Find the pet**."
+      "next": "![The robot is ready]({picture})\n\n**Ready.** What to do now:\n\n1. On a dashboard: Edit > Add card > **AutoMatic**.\n2. While you are at home, press **Quick look**. It looks around in every room. The first time takes longer: it saves its spots, if you allowed that. Do this as an administrator, before you count on it in an alarm.\n3. **Show it your couch.** From the middle of a room a coffee table can hide the seat. Open **Configure > Teach it a place** and add a place that looks at each couch, bed or big chair.\n4. Do you have a dog or cat? Open **Configure > Find the pet**."
     }
   },
   "options": {
@@ -85,25 +93,43 @@
       "init": {
         "title": "AutoMatic",
         "menu_options": {
-          "robot": "Robot, spots and rooms",
+          "robot": "Rooms and places",
+          "place": "Teach it a place",
           "alarm": "Alarm",
           "alerts": "Alerts and photos",
           "pet": "Find the pet"
         }
       },
       "robot": {
-        "title": "Robot",
-        "description": "AutoMatic uses the photo trips of the Matic integration. Turn on **Allow photo trips** there first (Matic Map > Robot settings > Photo privacy), and save your spots under **Photos**.",
+        "title": "Rooms and places",
+        "description": "**Room:** the robot picks where to stand and looks around there.\n\n**Place:** a spot you chose. The robot goes exactly there and looks around. Add one with **Teach it a place** for each couch and bed, and for corners it cannot see from where it stands.",
         "data": {
           "robot": "Robot",
-          "spots": "Saved spots",
           "rooms": "Rooms",
-          "hazards": "Stay on the dock while one of these is on"
+          "spots": "Places",
+          "hazards": "Stay on the dock while one of these is on",
+          "photos": "Let the robot drive around and take photos",
+          "room_spots": "Look all the way round in each room",
+          "clear_robot": "Delete AutoMatic's own photos from the robot"
         },
         "data_description": {
-          "spots": "Names exactly as in Matic Map > Photos, in the order to visit. Spots give the best photos.",
-          "rooms": "Room names as in Matic Map. The robot picks the place itself.",
-          "hazards": "Smoke, gas, carbon monoxide or water leak sensors."
+          "rooms": "Remove the ones where it should not take photos.",
+          "spots": "Visited in this order. Photo spots you saved earlier are listed too; AutoMatic uses only the ones you choose.",
+          "hazards": "Smoke, gas, carbon monoxide or water leak sensors.",
+          "photos": "Needed for everything AutoMatic does. Off until you say yes. Photos only, never video. They stay in your Home Assistant unless you choose a cloud AI later. In the Matic app, **Share robot debugging data** can stay off: AutoMatic does not need it.",
+          "room_spots": "Without this the robot takes one photo per room and can miss people. With it, the first time an administrator presses **Quick look**, AutoMatic saves one photo spot per room in the Matic integration, named like \"AutoMatic Kitchen\". From then on it turns around there, also when an alarm sends it.",
+          "clear_robot": "Recommended. The robot holds only about ten photos and then takes no more, without a word. With this, each photo AutoMatic took is deleted from the robot and the Matic app as soon as Home Assistant has it. Photos taken by anyone else are never touched."
+        }
+      },
+      "place": {
+        "title": "Teach it a place",
+        "description": "![The robot stands at a place and looks around]({picture})\n\n**Start with the couch.** The robot looks from the floor, and from the middle of a room a coffee table can hide the seat. Do the same for beds, big chairs and corners the photos miss.\n\n1. Choose a spot with **nothing between the robot and the seat**, about 1 to 2 metres (3 to 6 feet) away. Right in front it only sees the edge. **Not facing a bright window:** against the sun a pet disappears in the photo. Have the window beside or behind the robot.\n2. Drive the robot there with the **joystick in the Matic app**, or tap it in **Matic Map** (Home Assistant sidebar) and choose **Go to this spot**. Wait until it stands still.\n3. **Turn it until it faces the seat.** Roughly is enough.\n4. Come back here, give the place a name, choose **Only when it looks for my pet** and press **Submit**.\n5. Press **Find the pet** and check the photos: can you see the seat? If not, teach it another spot.\n\nFor your pet the robot looks only the way it faces now, plus a bit to the left and a bit to the right. An alarm or patrol never uses these places. A place for **every time** is for finding people: there it turns all the way round. Two places for one couch, left and right, see the most.",
+        "data": {
+          "name": "Name of the place",
+          "use": "When should it go there?"
+        },
+        "data_description": {
+          "name": "For example \"Couch left\" or \"Back door\". Not the name of a room."
         }
       },
       "alarm": {
@@ -146,23 +172,26 @@
       },
       "pet": {
         "title": "Find the pet (dogs and cats)",
-        "description": "You do not need Frigate. Choose an **AI Task** to recognise your dog or cat; without one the robot takes the photos and you look. Cameras are optional: they are asked first, and the robot starts where one of them saw your pet last.",
+        "description": "You do not need Frigate. Choose an **AI Task** to recognise your dog or cat; without one the robot takes the photos and you look. Cameras are optional: they are asked first, and the robot starts where one of them saw your pet last.\n\n**Does your pet sleep on the couch?** Teach the robot a place that looks at the seat, or it can drive past without seeing it: **Configure > Teach it a place**.",
         "data": {
           "ai_task": "AI Task that looks at each photo",
-          "pet_spots": "Places it likes",
+          "pet_spots": "Places your pet likes",
           "pet_sensors": "Animal sensors of indoor cameras"
         },
         "data_description": {
           "ai_task": "The same one as under Alerts and photos. Its provider may be in the cloud: choose a local one to keep photos at home.",
-          "pet_spots": "Names of saved spots from Matic Map > Photos, aimed at couches, beds and corners. Save two for a couch: one from each side. A pet in front of a bright window is invisible from the front.",
+          "pet_spots": "Looked at first. Add them with **Teach it a place**: one that sees the seat of the couch, one near the bed. Two for one couch, left and right, see more than one: a pet in front of a bright window is hard to see from the front.",
           "pet_sensors": "From any camera system, for example \"Animal detected\" or \"Dog occupancy\". Give each camera an area: that is the place you are told. Do not choose outside cameras."
         }
       }
     },
     "error": {
-      "no_stops": "Enter at least one saved spot or room.",
+      "no_stops": "Choose at least one room or place.",
       "no_panel": "Choose your alarm.",
-      "no_people": "Choose who has to be away."
+      "no_people": "Choose who has to be away.",
+      "on_dock": "The robot is on its dock. Send it to the place first, wait until it stands still, then press Submit.",
+      "not_saved": "Not saved. {why}",
+      "photos_still_off": "The robot did not accept it yet. Wait until its map has loaded and try again, or continue without and turn it on later: Settings > Devices & services > Matic (Unofficial) > Configure > Photo privacy."
     }
   },
   "selector": {
@@ -171,6 +200,12 @@
         "none": "None, I start it myself",
         "built_in": "The small built-in alarm",
         "existing": "An alarm I already have"
+      }
+    },
+    "use": {
+      "options": {
+        "always": "Every time it looks around, also in an alarm",
+        "pet": "Only when it looks for my pet (face the couch or bed first)"
       }
     }
   },
@@ -226,7 +261,7 @@
         },
         "first": {
           "name": "Look here first",
-          "description": "A saved spot or room from the setup."
+          "description": "A room or place from the setup."
         }
       }
     },
@@ -236,7 +271,7 @@
       "fields": {
         "first": {
           "name": "Look here first",
-          "description": "A saved spot or room from the setup."
+          "description": "A room or place from the setup."
         }
       }
     },
@@ -288,7 +323,25 @@
     },
     "find_pet": {
       "name": "Find the pet",
-      "description": "Asks your cameras first. If none sees your dog or cat, the robot looks at every saved spot from several sides, starting where a camera saw it last, and stops when it is found."
+      "description": "Asks your cameras first. If none sees your dog or cat, the robot looks at every place from several sides, starting where a camera saw it last, and stops when it is found."
+    }
+  },
+  "issues": {
+    "not_installed": {
+      "title": "AutoMatic: the connection to the robot is not installed",
+      "description": "AutoMatic reaches your robot through a free integration by ProspectOre, **Matic (Unofficial)**. Install it once:\n\n1. [Open it in HACS]({hacs}), turn on **pre-releases** and download version **0.6** or newer.\n2. Restart Home Assistant.\n3. [Pair your robot](/config/integrations/dashboard/add?domain=matic_robot)."
+    },
+    "not_paired": {
+      "title": "AutoMatic: your robot is not paired yet",
+      "description": "The connection is installed, your robot is not in it yet. [Pair your robot](/config/integrations/dashboard/add?domain=matic_robot)."
+    },
+    "not_running": {
+      "title": "AutoMatic: the connection to the robot is not running",
+      "description": "The integration **Matic (Unofficial)** did not start. Is the robot on and on your Wi-Fi? Wait a minute, then look at [the integration](/config/integrations/integration/matic_robot)."
+    },
+    "too_old": {
+      "title": "AutoMatic: the connection to the robot is too old",
+      "description": "AutoMatic needs **Matic (Unofficial) 0.6** or newer. [Open it in HACS]({hacs}), turn on **pre-releases**, update and restart Home Assistant."
     }
   }
 }

@@ -1,1 +1,14 @@
-{"domain": "matic_robot", "name": "Stand-in robot (demo only)", "codeowners": [], "dependencies": ["http", "ai_task"], "documentation": "https://github.com/iamtr0n/auto-matic", "iot_class": "calculated", "requirements": [], "version": "0.0.1"}
+{
+  "domain": "matic_robot",
+  "name": "Stand-in robot (demo only)",
+  "codeowners": [],
+  "dependencies": [
+    "http",
+    "ai_task"
+  ],
+  "documentation": "https://github.com/iamtr0n/auto-matic",
+  "iot_class": "calculated",
+  "requirements": [],
+  "version": "0.0.1",
+  "config_flow": true
+}

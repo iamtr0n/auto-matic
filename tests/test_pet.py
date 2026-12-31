@@ -3,10 +3,12 @@
 import asyncio
 
 import pytest
+from homeassistant.components.media_source import async_resolve_media
 from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
+from PIL import Image
 from pytest_homeassistant_custom_component.common import async_capture_events
 
 from custom_components.auto_matic import rules
@@ -35,27 +37,46 @@ def test_trips_fit_and_the_last_place_comes_first():
     trips = rules.search(["Living room couch left", "Bed"], ["Kitchen", "Hall", "Living room"], ["Living room", "Office"], "Living Room")
     assert [rules.name_of(s) for t in trips for s in t] == ["Living room couch left", "Living room", "Bed", "Kitchen", "Hall", "Office"]
     assert all(sum(s.get("look_around", 1) for s in t) <= 12 for t in trips)
-    assert trips[0][1]["look_around"] == 4 and "look_around" not in trips[0][0]
+    assert trips[0][0] == {"viewpoint": "Living room couch left"} and trips[0][1] == {"viewpoint": "Living room", "look_around": 4}  # the couch only from the front
+    assert trips[0][3] == {"viewpoint": "Kitchen", "look_around": 4}
     assert rules.search([], [], [], None) == []
     assert [len(t) for t in rules.search([f"Spot {n}" for n in range(30)], [], [], None)] == [12, 12, 6]
+    assert {rules.name_of({"viewpoint": n}) for n in ("Couch", "Couch · 2", "Couch · 3")} == {"Couch"}
 
 
 async def test_it_stops_at_the_photo_with_the_pet(hass, robot, setup, finish):
-    rover, seen = await setup(ai_task="ai_task.eyes", pet_spots=["Couch left", "Couch right"]), async_capture_events(hass, "auto_matic_pet")
+    rover, seen = await setup(ai_task="ai_task.eyes", pet_spots=["Couch left", "Couch right", "Couch right · 2"]), async_capture_events(hass, "auto_matic_pet")
     eyes(hass, robot)
-    robot.pet_at = ("Couch right", 0)
+    robot.pet_at = ("Couch right · 2", 0)
     await hass.services.async_call("button", "press", {"entity_id": "button.automatic_find_the_pet"}, blocking=True)
     await finish(rover)
-    assert len(robot.trips) == 1 and robot.trips[0][:2] == [{"viewpoint": "Couch left"}, {"viewpoint": "Couch right"}]
+    assert len(robot.trips) == 1 and robot.trips[0][:3] == [{"viewpoint": "Couch left"}, {"viewpoint": "Couch right"}, {"viewpoint": "Couch right · 2"}]
     assert rover.state == "done" and len(rover.phones) == 1
     told = rover.phones[0].data
-    assert "Couch right" in told["message"] and "Asleep on the couch" in told["message"] and "/mid/02.webp" in told["data"]["image"]
+    assert "Couch right" in told["message"] and "Asleep on the couch" in told["message"] and "/mid/03.webp" in told["data"]["image"]
     assert seen[0].data["where"] == "Couch right" and seen[0].data["by_robot"]
+
+
+async def test_a_pet_next_to_a_person_gets_a_closer_look(hass, robot, setup, finish):
+    rover, asked = await setup(ai_task="ai_task.eyes", pet_spots=["Couch"], spots=[], rooms=[]), []
+
+    async def look(call):
+        asked.append(call.data["attachments"][0]["media_content_id"])
+        closer = "/zoom/" in asked[-1]
+        media = await async_resolve_media(hass, asked[-1], None)
+        assert Image.open(media.path).size[0] <= 960
+        return {"data": {"person": not closer, "pet": closer, "note": "Back end above the couch" if closer else "Person on couch"}}
+
+    hass.services.async_register("ai_task", "generate_data", look, supports_response=SupportsResponse.ONLY)
+    await hass.services.async_call("auto_matic", "find_pet", {}, blocking=True)
+    await finish(rover)
+    photo = rover.run["photos"][0]
+    assert len(asked) == 2 and photo["pet"] and photo["person"] and "Back end above the couch" in photo["note"]
 
 
 async def test_not_found_says_where_it_was_last(hass, robot, setup, finish):
     camera(hass)
-    rover = await setup(ai_task="ai_task.eyes", pet_sensors=[SEES])
+    rover = await setup(ai_task="ai_task.eyes", pet_sensors=[SEES], spots=[])
     eyes(hass, robot)
     for state in ("on", "off"):
         hass.states.async_set(SEES, state)
@@ -65,6 +86,15 @@ async def test_not_found_says_where_it_was_last(hass, robot, setup, finish):
     assert robot.trips[0][0] == {"room": "Living room"}
     text = rover.phones[0].data["message"]
     assert "No photo shows your pet" in text and "Last seen by a camera: Living room" in text
+    assert "couch" in text and "Teach it a place" in text
+
+
+async def test_no_couch_hint_when_a_place_was_taught(hass, robot, setup, finish):
+    rover = await setup(ai_task="ai_task.eyes", pet_spots=["Couch left"], spots=[], rooms=[])
+    eyes(hass, robot)
+    await hass.services.async_call("auto_matic", "find_pet", {}, blocking=True)
+    await finish(rover)
+    assert "No photo shows your pet" in (text := rover.phones[0].data["message"]) and "Teach it a place" not in text
 
 
 async def test_a_camera_that_sees_it_keeps_the_robot_home(hass, robot, setup):

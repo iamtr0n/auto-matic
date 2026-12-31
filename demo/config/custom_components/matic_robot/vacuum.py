@@ -1,7 +1,7 @@
 from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, VacuumEntityFeature
 
 
-async def async_setup_platform(hass, config, add, info=None):
+async def async_setup_entry(hass, entry, add):
     add([Robot()])
 
 

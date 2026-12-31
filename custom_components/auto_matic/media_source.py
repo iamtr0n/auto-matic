@@ -23,8 +23,9 @@ class AutoMaticMedia(MediaSource):
         self.hass = hass
 
     async def async_resolve_media(self, item: MediaSourceItem) -> PlayMedia:
-        run, _, name = item.identifier.partition("/")
-        found = await self.hass.async_add_executor_job(store.path, Path(self.hass.config.path(DOMAIN)), run, "mid", name)
+        run, _, rest = item.identifier.partition("/")
+        size, name = ("zoom", rest.removeprefix("zoom/")) if rest.startswith("zoom/") else ("mid", rest)
+        found = await self.hass.async_add_executor_job(store.path, Path(self.hass.config.path(DOMAIN)), run, size, name)
         if found is None:
             raise Unresolvable("No such photo")
-        return PlayMedia(f"/api/{DOMAIN}/photo/{run}/mid/{name}", "image/jpeg", path=found)
+        return PlayMedia(f"/api/{DOMAIN}/photo/{run}/{size}/{name}", "image/jpeg", path=found)

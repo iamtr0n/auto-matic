@@ -15,14 +15,18 @@ def test_the_place_of_the_trigger_comes_first_and_nothing_twice():
 
 
 @pytest.mark.parametrize("spots", [1, 3, 5, 11, 12, 20])
-def test_the_closer_look_never_asks_for_more_than_twelve_photos(spots):
-    plan = rules.closer(rules.order([f"Spot {n}" for n in range(spots)], [], None))
-    assert sum(s.get("look_around", 1) for s in plan) <= 12
-    assert all(s.get("look_around", 1) in (1, 2, 3, 4) for s in plan)
+def test_no_trip_asks_for_more_than_twelve_photos_and_no_stop_is_lost(spots):
+    stops = rules.order([f"Spot {n}" for n in range(spots)], [], None)
+    trips = rules.split(rules.around(stops, {}, 3))
+    assert all(sum(s["look_around"] for s in trip) <= 12 for trip in trips)
+    assert [s["viewpoint"] for trip in trips for s in trip] == [s["viewpoint"] for s in stops]
 
 
-def test_only_saved_spots_can_be_turned_around_at():
-    assert rules.closer([{"room": "Hall"}]) == [{"room": "Hall"}]
+def test_a_room_is_looked_around_in_once_a_spot_is_saved_there():
+    look = "AutoMatic Hall"
+    assert rules.name_of({"viewpoint": look}) == "Hall"
+    assert rules.around([{"room": "hall"}, {"room": "Den"}], {"hall": look}, 3) == [{"viewpoint": look, "look_around": 3}, {"room": "Den"}]
+    assert rules.search([], [], ["Hall", "Den"], None, {"hall": look}) == [[{"viewpoint": look, "look_around": 4}, {"room": "Den"}]]
 
 
 @pytest.mark.parametrize(("alarm", "siren", "sent", "wanted"), [

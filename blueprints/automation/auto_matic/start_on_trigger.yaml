@@ -13,7 +13,7 @@ blueprint:
           multiple: true
     first:
       name: Look here first
-      description: A saved spot or room from the AutoMatic setup. May stay empty.
+      description: A room or place from the AutoMatic setup. May stay empty.
       default: ""
       selector:
         text:

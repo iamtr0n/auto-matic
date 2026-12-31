@@ -1,0 +1,10 @@
+{
+  "entity": {
+    "sensor": {"status": {"default": "mdi:robot-vacuum", "state": {"quick_look": "mdi:eye", "closer_look": "mdi:magnify", "patrol": "mdi:walk", "find_pet": "mdi:paw", "failed": "mdi:alert"}}},
+    "button": {"start": {"default": "mdi:shield-search"}, "quick_look": {"default": "mdi:eye"}, "find_pet": {"default": "mdi:paw"}, "stop": {"default": "mdi:home-import-outline"}}
+  },
+  "services": {
+    "start": {"service": "mdi:shield-search"}, "quick_look": {"service": "mdi:eye"}, "patrol": {"service": "mdi:walk"}, "find_pet": {"service": "mdi:paw"}, "stop": {"service": "mdi:home-import-outline"},
+    "person_seen": {"service": "mdi:account-alert"}, "judge": {"service": "mdi:check-decagram"}, "test_alert": {"service": "mdi:bell-ring"}
+  }
+}

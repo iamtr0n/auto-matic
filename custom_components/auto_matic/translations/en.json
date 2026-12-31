@@ -1,0 +1,294 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "1 of 3: Your robot",
+        "description": "![A robot drives through a living room and looks around]({picture})\n\nThe robot and its rooms are filled in when they are known. Remove the rooms where it should not take photos.\n\nBefore the first run, turn on **Allow photo trips**: Matic Map > Robot settings > Photo privacy.",
+        "data": {
+          "robot": "Robot",
+          "rooms": "Rooms",
+          "spots": "Saved spots (optional)",
+          "hazards": "Stay on the dock while one of these is on (optional)"
+        },
+        "data_description": {
+          "rooms": "One photo per room. The robot picks the place itself.",
+          "spots": "Better photos, and the robot turns around there. Type the names exactly as in Matic Map > Photos, in the order to visit.",
+          "hazards": "Smoke, gas, carbon monoxide or water leak sensors."
+        }
+      },
+      "alarm": {
+        "title": "2 of 3: Alarm",
+        "description": "![A door opens and the robot goes to look]({picture})\n\nShould the robot go and look by itself when an alarm goes off? You can change this later.",
+        "data": {
+          "alarm_mode": "Alarm"
+        }
+      },
+      "built_in": {
+        "title": "2 of 3: The built-in alarm",
+        "description": "![A door opens and the robot goes to look]({picture})\n\nChoose what sets it off. Everything here is optional and can be changed later.",
+        "data": {
+          "doors": "Doors and windows",
+          "motion": "Motion sensors",
+          "people": "People",
+          "auto_arm": "Arm when everyone left, disarm when someone is back",
+          "exit_delay": "Time to leave",
+          "entry_delay": "Time to disarm after a door opens",
+          "outputs": "Sirens, lights or switches to turn on",
+          "code": "Code to disarm"
+        },
+        "data_description": {
+          "motion": "Only count while armed away.",
+          "people": "Someone whose phone is unknown counts as home.",
+          "code": "Leave empty for no code. It is stored in Home Assistant."
+        }
+      },
+      "panel": {
+        "title": "2 of 3: Your alarm",
+        "description": "![A door opens and the robot goes to look]({picture})\n\nThe robot goes when this alarm goes off. AutoMatic never arms or disarms it by itself.",
+        "data": {
+          "panel": "Your existing alarm"
+        }
+      },
+      "alerts": {
+        "title": "3 of 3: Alerts",
+        "data": {
+          "phones": "Phones",
+          "ai_task": "AI Task that looks at each photo",
+          "person_sensors": "Person sensors of indoor cameras",
+          "person_alarm": "Sound the alarm 30 seconds after a person is seen while armed away",
+          "keep_days": "Keep photos for"
+        },
+        "data_description": {
+          "phones": "The Home Assistant app shows the photo and the buttons.",
+          "ai_task": "It receives every photo of a run. Its provider may be in the cloud: choose a local one to keep photos at home. Without one, AutoMatic only reports what changed between two photos.",
+          "person_sensors": "From any camera system. Do not choose outside cameras.",
+          "person_alarm": "The alert has a False alarm button that stops it."
+        },
+        "description": "![The robot sends a photo to a phone]({picture})\n\nWhere the photos go, and who looks at them. All optional."
+      }
+    },
+    "error": {
+      "no_stops": "Enter at least one saved spot or room.",
+      "no_panel": "Choose your alarm.",
+      "no_people": "Choose who has to be away."
+    },
+    "abort": {
+      "no_matic": "Install Matic (Unofficial) 0.6 or newer first, and pair your robot.",
+      "single_instance_allowed": "Already set up."
+    },
+    "create_entry": {
+      "next": "![The robot is ready]({picture})\n\n**Ready.** Three things to do now:\n\n1. On a dashboard: Edit > Add card > **AutoMatic**.\n2. While you are at home, press **Quick look**.\n3. Do you have a dog or cat? Open **Configure > Find the pet**."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "AutoMatic",
+        "menu_options": {
+          "robot": "Robot, spots and rooms",
+          "alarm": "Alarm",
+          "alerts": "Alerts and photos",
+          "pet": "Find the pet"
+        }
+      },
+      "robot": {
+        "title": "Robot",
+        "description": "AutoMatic uses the photo trips of the Matic integration. Turn on **Allow photo trips** there first (Matic Map > Robot settings > Photo privacy), and save your spots under **Photos**.",
+        "data": {
+          "robot": "Robot",
+          "spots": "Saved spots",
+          "rooms": "Rooms",
+          "hazards": "Stay on the dock while one of these is on"
+        },
+        "data_description": {
+          "spots": "Names exactly as in Matic Map > Photos, in the order to visit. Spots give the best photos.",
+          "rooms": "Room names as in Matic Map. The robot picks the place itself.",
+          "hazards": "Smoke, gas, carbon monoxide or water leak sensors."
+        }
+      },
+      "alarm": {
+        "title": "Alarm",
+        "description": "Optional. Without an alarm you start AutoMatic with its button or from any automation (action auto_matic.start).",
+        "data": {
+          "alarm_mode": "Alarm",
+          "panel": "Your existing alarm",
+          "doors": "Doors and windows",
+          "motion": "Motion sensors",
+          "people": "People",
+          "auto_arm": "Arm when everyone left, disarm when someone is back",
+          "exit_delay": "Time to leave",
+          "entry_delay": "Time to disarm after a door opens",
+          "outputs": "Sirens, lights or switches to turn on",
+          "code": "Code to disarm"
+        },
+        "data_description": {
+          "alarm_mode": "The other fields belong to the built-in alarm, except the one for your existing alarm.",
+          "motion": "Only count while armed away.",
+          "people": "Someone whose phone is unknown counts as home.",
+          "code": "Leave empty for no code. It is stored in Home Assistant."
+        }
+      },
+      "alerts": {
+        "title": "Alerts",
+        "data": {
+          "phones": "Phones",
+          "ai_task": "AI Task that looks at each photo",
+          "person_sensors": "Person sensors of indoor cameras",
+          "person_alarm": "Sound the alarm 30 seconds after a person is seen while armed away",
+          "keep_days": "Keep photos for"
+        },
+        "data_description": {
+          "phones": "The Home Assistant app shows the photo and the buttons.",
+          "ai_task": "It receives every photo of a run. Its provider may be in the cloud: choose a local one to keep photos at home. Without one, AutoMatic only reports what changed between two photos.",
+          "person_sensors": "From any camera system. Do not choose outside cameras.",
+          "person_alarm": "The alert has a False alarm button that stops it."
+        }
+      },
+      "pet": {
+        "title": "Find the pet (dogs and cats)",
+        "description": "You do not need Frigate. Choose an **AI Task** to recognise your dog or cat; without one the robot takes the photos and you look. Cameras are optional: they are asked first, and the robot starts where one of them saw your pet last.",
+        "data": {
+          "ai_task": "AI Task that looks at each photo",
+          "pet_spots": "Places it likes",
+          "pet_sensors": "Animal sensors of indoor cameras"
+        },
+        "data_description": {
+          "ai_task": "The same one as under Alerts and photos. Its provider may be in the cloud: choose a local one to keep photos at home.",
+          "pet_spots": "Names of saved spots from Matic Map > Photos, aimed at couches, beds and corners. Save two for a couch: one from each side. A pet in front of a bright window is invisible from the front.",
+          "pet_sensors": "From any camera system, for example \"Animal detected\" or \"Dog occupancy\". Give each camera an area: that is the place you are told. Do not choose outside cameras."
+        }
+      }
+    },
+    "error": {
+      "no_stops": "Enter at least one saved spot or room.",
+      "no_panel": "Choose your alarm.",
+      "no_people": "Choose who has to be away."
+    }
+  },
+  "selector": {
+    "alarm_mode": {
+      "options": {
+        "none": "None, I start it myself",
+        "built_in": "The small built-in alarm",
+        "existing": "An alarm I already have"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "idle": "Idle",
+          "quick_look": "Quick look",
+          "closer_look": "Closer look",
+          "patrol": "Patrol",
+          "done": "Done",
+          "stopped": "Stopped",
+          "failed": "Failed",
+          "find_pet": "Looking for your pet"
+        }
+      }
+    },
+    "button": {
+      "start": {
+        "name": "Start watchdog"
+      },
+      "quick_look": {
+        "name": "Quick look"
+      },
+      "stop": {
+        "name": "Stop and go home"
+      },
+      "find_pet": {
+        "name": "Find the pet"
+      }
+    },
+    "image": {
+      "latest_photo": {
+        "name": "Latest photo"
+      }
+    },
+    "alarm_control_panel": {
+      "alarm": {
+        "name": "Alarm"
+      }
+    }
+  },
+  "services": {
+    "start": {
+      "name": "Start watchdog",
+      "description": "Runs the whole protocol: a quick look at every area, then a closer one, with alerts. Call it from any alarm, sensor or home/away automation.",
+      "fields": {
+        "reason": {
+          "name": "Reason",
+          "description": "Shown in the alert and the gallery."
+        },
+        "first": {
+          "name": "Look here first",
+          "description": "A saved spot or room from the setup."
+        }
+      }
+    },
+    "quick_look": {
+      "name": "Quick look",
+      "description": "One photo per area, joined into one picture.",
+      "fields": {
+        "first": {
+          "name": "Look here first",
+          "description": "A saved spot or room from the setup."
+        }
+      }
+    },
+    "patrol": {
+      "name": "Patrol",
+      "description": "Round after round until the time is up.",
+      "fields": {
+        "minutes": {
+          "name": "Minutes",
+          "description": "How long."
+        }
+      }
+    },
+    "stop": {
+      "name": "Stop and go home",
+      "description": "Ends the run and sends the robot to its dock."
+    },
+    "person_seen": {
+      "name": "Report a person",
+      "description": "For other detectors: treats this like a person the robot saw.",
+      "fields": {
+        "where": {
+          "name": "Where",
+          "description": "Shown in the alert."
+        },
+        "note": {
+          "name": "Note",
+          "description": "One short line."
+        }
+      }
+    },
+    "judge": {
+      "name": "Judge a run",
+      "description": "Marks a run as real or as a false alarm.",
+      "fields": {
+        "run": {
+          "name": "Run",
+          "description": "Its ID."
+        },
+        "real": {
+          "name": "Real",
+          "description": "Off means false alarm."
+        }
+      }
+    },
+    "test_alert": {
+      "name": "Test alert",
+      "description": "Sends a harmless alert to your phones. The robot stays where it is."
+    },
+    "find_pet": {
+      "name": "Find the pet",
+      "description": "Asks your cameras first. If none sees your dog or cat, the robot looks at every saved spot from several sides, starting where a camera saw it last, and stops when it is found."
+    }
+  }
+}

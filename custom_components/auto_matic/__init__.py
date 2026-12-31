@@ -1,0 +1,150 @@
+"""AutoMatic: your Matic robot looks around the house when something happens.
+
+It adds nothing to the robot. It only asks the Matic integration (ProspectOre/matic-home-assistant) for its own photo trips.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from pathlib import Path
+
+import voluptuous as vol
+from homeassistant.auth.permissions.const import POLICY_CONTROL
+from homeassistant.components import websocket_api
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
+
+from .const import ALARM_EXISTING, CONF_ALARM_MODE, CONF_PANEL, CONF_PERSON_SENSORS, CONF_PET_SENSORS, DOMAIN, PLATFORMS
+from .http import PhotoView, allowed, ws_runs
+from .rover import Rover
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+type RoverConfigEntry = ConfigEntry[Rover]
+PICTURES = f"/{DOMAIN}/setup"
+
+
+async def async_serve_pictures(hass: HomeAssistant) -> str:
+    """The moving pictures of the setup pages. They are needed before anything is set up."""
+    if not hass.data.get(PICTURES):
+        hass.data[PICTURES] = True
+        await hass.http.async_register_static_paths([StaticPathConfig(PICTURES, str(Path(__file__).parent / "www" / "setup"), False)])
+    return PICTURES
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    hass.http.register_view(PhotoView())
+    websocket_api.async_register_command(hass, ws_runs)
+    card = f"/{DOMAIN}/auto-matic-card.js"
+    await hass.http.async_register_static_paths([StaticPathConfig(card, str(Path(__file__).parent / "www" / "auto-matic-card.js"), True)])
+    add_extra_js_url(hass, f"{card}?v={(await async_get_integration(hass, DOMAIN)).version}")
+
+    def rover() -> Rover:
+        if entry := next(iter(hass.config_entries.async_loaded_entries(DOMAIN)), None):
+            return entry.runtime_data
+        raise HomeAssistantError("AutoMatic is not set up")
+
+    async def start(call: ServiceCall) -> None:
+        # From an automation there is no user: that is a trigger, not somebody's button.
+        rover().start("protocol", call.data["reason"], first=call.data.get("first"), sent=call.context.user_id is None)
+
+    async def quick_look(call: ServiceCall) -> None:
+        rover().start("quick", "Quick look", first=call.data.get("first"))
+
+    async def patrol(call: ServiceCall) -> None:
+        rover().start("patrol", "Patrol", minutes=call.data["minutes"])
+
+    async def find_pet(_call: ServiceCall) -> None:
+        await rover().find_pet()
+
+    async def stop(_call: ServiceCall) -> None:
+        await rover().stop()
+
+    async def person_seen(call: ServiceCall) -> None:
+        await rover().seen(call.data["where"], call.data["note"], asked=True)
+
+    async def judge(call: ServiceCall) -> None:
+        await rover().judge(call.data["run"], call.data["real"])
+
+    async def test_alert(_call: ServiceCall) -> None:
+        await rover().alert.push("TEST: Person seen", "This is what an alert looks like. Nothing happened.", urgent=True)
+
+    def guarded(action):
+        async def checked(call: ServiceCall) -> None:
+            if call.context.user_id:
+                user = await hass.auth.async_get_user(call.context.user_id)
+                if user is None or not allowed(hass, user, POLICY_CONTROL):
+                    raise Unauthorized(context=call.context, permission=POLICY_CONTROL)
+            await action(call)
+
+        return checked
+
+    for name, action, fields in (
+        ("start", start, {vol.Optional("reason", default="Started by an automation"): vol.All(cv.string, vol.Length(max=100)), vol.Optional("first"): cv.string}),
+        ("quick_look", quick_look, {vol.Optional("first"): cv.string}),
+        ("patrol", patrol, {vol.Optional("minutes", default=15): vol.All(vol.Coerce(int), vol.Range(5, 60))}),
+        ("find_pet", find_pet, {}),
+        ("stop", stop, {}),
+        ("person_seen", person_seen, {vol.Required("where"): vol.All(cv.string, vol.Length(max=60)), vol.Optional("note", default=""): vol.All(cv.string, vol.Length(max=120))}),
+        ("judge", judge, {vol.Required("run"): cv.string, vol.Required("real"): cv.boolean}),
+        ("test_alert", test_alert, {}),
+    ):
+        hass.services.async_register(DOMAIN, name, guarded(action), vol.Schema(fields))
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> bool:
+    rover = entry.runtime_data = Rover(hass, entry)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    @callback
+    def alarm(event: Event[EventStateChangedData]) -> None:
+        """Your existing alarm: goes when it goes off, comes back when someone disarms it."""
+        old, new = event.data["old_state"], event.data["new_state"]
+        if not old or not new or old.state == new.state:
+            return
+        if new.state == "triggered" and old.state not in ("unknown", "unavailable"):
+            try:
+                rover.start("protocol", f"{new.name} went off", sent=True)
+            except HomeAssistantError:
+                pass  # already out
+        elif new.state == "disarmed":
+            rover.alert.quiet()
+            if rover.running and rover.run and rover.run["sent"]:
+                entry.async_create_task(hass, rover.stop())
+
+    @callback
+    def person(event: Event[EventStateChangedData]) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        if old and new and (old.state, new.state) == ("off", "on"):
+            entry.async_create_task(hass, rover.seen(rover.area_of(new.entity_id) or new.name, f"Seen by {new.name}."))
+
+    @callback
+    def pet(event: Event[EventStateChangedData]) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        if old and new and {old.state, new.state} == {"off", "on"}:  # not a camera that comes back online
+            rover.pet_seen(new.entity_id, now=new.state == "on")
+
+    # Old photos also go when the robot never runs.
+    entry.async_create_background_task(hass, rover.prune(), "auto_matic prune")
+    entry.async_on_unload(async_track_time_interval(hass, rover.prune, timedelta(days=1)))
+    if rover.config[CONF_ALARM_MODE] == ALARM_EXISTING and rover.config.get(CONF_PANEL):
+        entry.async_on_unload(async_track_state_change_event(hass, rover.config[CONF_PANEL], alarm))
+    if rover.config[CONF_PERSON_SENSORS]:
+        entry.async_on_unload(async_track_state_change_event(hass, rover.config[CONF_PERSON_SENSORS], person))
+    if rover.config[CONF_PET_SENSORS]:
+        entry.async_on_unload(async_track_state_change_event(hass, rover.config[CONF_PET_SENSORS], pet))
+    entry.async_on_unload(hass.bus.async_listen("mobile_app_notification_action", rover.alert.pressed))
+    entry.async_on_unload(entry.add_update_listener(lambda hass, entry: hass.config_entries.async_reload(entry.entry_id)))
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> bool:
+    await entry.runtime_data.stop()
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

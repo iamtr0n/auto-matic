@@ -1,0 +1,42 @@
+blueprint:
+  name: "AutoMatic: start when something happens"
+  description: >-
+    Sends the robot on its rounds when one of these turns on or goes off, if you like only while everyone is away.
+  domain: automation
+  source_url: https://github.com/iamtr0n/auto-matic/blob/main/blueprints/automation/auto_matic/start_on_trigger.yaml
+  input:
+    triggers_on:
+      name: Sensors or alarms
+      selector:
+        entity:
+          domain: [binary_sensor, alarm_control_panel, input_boolean]
+          multiple: true
+    first:
+      name: Look here first
+      description: A saved spot or room from the AutoMatic setup. May stay empty.
+      default: ""
+      selector:
+        text:
+    people:
+      name: Only while all of these are away
+      default: []
+      selector:
+        entity:
+          domain: person
+          multiple: true
+mode: single
+max_exceeded: silent
+variables:
+  first: !input first
+  people: !input people
+triggers:
+  - trigger: state
+    entity_id: !input triggers_on
+    from: ["off", disarmed, arming, armed_away, armed_home, armed_night, armed_vacation, armed_custom_bypass, pending]
+    to: ["on", triggered]
+conditions:
+  - "{{ people | select('is_state', ['home', 'unknown', 'unavailable']) | list | count == 0 }}"
+actions:
+  - action: auto_matic.start
+    data: >-
+      {{ dict({'reason': trigger.to_state.name}, **({'first': first} if first else {})) }}

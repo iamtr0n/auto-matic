@@ -1,0 +1,6 @@
+views:
+  - title: Watch
+    cards:
+      - type: custom:auto-matic-card
+      - type: entities
+        entities: [input_boolean.someone_in_the_kitchen, input_boolean.back_door]

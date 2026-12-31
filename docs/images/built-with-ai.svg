@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" role="img" aria-label="Built 100% with AI">
+  <rect width="1200" height="260" rx="28" fill="#0b1020"/>
+  <rect x="3" y="3" width="1194" height="254" rx="26" fill="none" stroke="#ffb020" stroke-width="6"/>
+  <g font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" text-anchor="middle">
+    <text x="600" y="142" font-size="112" font-weight="800" fill="#fff">Built <tspan fill="#ffb020">100%</tspan> with AI</text>
+    <text x="600" y="206" font-size="32" fill="#c9d1e6">Code, tests, words and pictures. A human had the idea.</text>
+  </g>
+</svg>

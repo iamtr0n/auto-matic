@@ -1,0 +1,15 @@
+{
+  "domain": "auto_matic",
+  "name": "AutoMatic for Matic (Unofficial)",
+  "after_dependencies": ["ai_task", "matic_robot"],
+  "codeowners": ["@iamtr0n"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "image", "media_source", "notify"],
+  "documentation": "https://github.com/iamtr0n/auto-matic",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/iamtr0n/auto-matic/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

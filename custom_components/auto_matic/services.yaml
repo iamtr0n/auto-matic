@@ -1,0 +1,39 @@
+start:
+  fields:
+    reason:
+      example: Kitchen window opened
+      selector: {text: }
+    first:
+      example: Kitchen
+      selector: {text: }
+quick_look:
+  fields:
+    first:
+      example: Kitchen
+      selector: {text: }
+patrol:
+  fields:
+    minutes:
+      default: 15
+      selector: {number: {min: 5, max: 60, unit_of_measurement: min}}
+find_pet:
+stop:
+person_seen:
+  fields:
+    where:
+      required: true
+      example: Living room
+      selector: {text: }
+    note:
+      example: Seen by the hallway camera
+      selector: {text: }
+judge:
+  fields:
+    run:
+      required: true
+      example: 20260102-101500
+      selector: {text: }
+    real:
+      required: true
+      selector: {boolean: }
+test_alert:

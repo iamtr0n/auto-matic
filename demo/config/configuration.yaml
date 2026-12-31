@@ -1,0 +1,15 @@
+# A throwaway Home Assistant to try AutoMatic without a robot. See docs/DEVELOPMENT.md
+homeassistant: {name: Demo home, time_zone: UTC, unit_system: metric}
+frontend:
+http: {server_port: 8199, server_host: 127.0.0.1}
+config:
+matic_robot: {seconds: 0.5}
+input_boolean:
+  someone_in_the_kitchen: {name: Someone in the kitchen, initial: true}
+  back_door: {name: Back door}
+  dog_on_the_couch: {name: Dog on the couch}
+template:
+  - binary_sensor:
+      - {name: Back door, unique_id: demo_back_door, device_class: door, state: "{{ is_state('input_boolean.back_door', 'on') }}"}
+lovelace:
+  mode: yaml

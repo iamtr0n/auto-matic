@@ -164,12 +164,13 @@ async def test_teach_it_a_place(hass, robot, setup, hass_admin_user):
     await teach("Back door", "always")
     current_request.reset(token)
     assert rover.entry.options["spots"] == ["Front door", "Kitchen", "Back door"] and rover.entry.options["pet_spots"] == ["Bed", "Couch"]
+    await hass.async_block_till_done()  # it reloads after every place
 
 
 async def test_a_pet_place_also_looks_a_bit_left_and_right(hass, robot, setup, hass_admin_user, monkeypatch):
     rover, options = await setup(), hass.config_entries.options
     spot = SimpleNamespace(name="Couch", x=1.0, y=2.0, heading=0.0)
-    monkeypatch.setattr(link, "_entry_of", lambda *_: SimpleNamespace(options={}, runtime_data=SimpleNamespace(viewpoints=SimpleNamespace(all=[spot]))))
+    monkeypatch.setattr(link, "entry_of", lambda *_: SimpleNamespace(options={}, runtime_data=SimpleNamespace(viewpoints=SimpleNamespace(all=[spot]))))
     calls = async_capture_events(hass, "call_service")
     hass.states.async_set(ROBOT, "idle")
     token = current_request.set({KEY_HASS_USER: hass_admin_user})

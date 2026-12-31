@@ -11,17 +11,38 @@ def key(name: str | None) -> str:
     return "".join(c for c in (name or "").casefold() if c.isalnum())
 
 
-def order(spots: list[str], rooms: list[str], first: str | None) -> list[dict[str, str]]:
-    """Every stop once, the one that belongs to the trigger in front. A saved spot wins over a room of the same name."""
-    seen: set[str] = set()
+def order(spots: list[str], rooms: list[str], first: str | None, what: str = "", homes: dict[str, str] | None = None) -> list[dict[str, str]]:
+    """Every stop once, the one that belongs to the trigger in front: "Front door" when the front door opened, then the spots in its room.
+
+    A saved spot wins over the room it is in (homes: spot -> room). There somebody chose the place and the direction. In a room the robot parks where it likes, also under a table.
+    """
+    homes = homes or {}
+    seen: set[str] = {key(homes.get(key(spot))) for spot in spots}
     stops: list[dict[str, str]] = []
-    for kind, names in (("viewpoint", spots), ("room", rooms)):
-        for name in names:
-            if key(name) and key(name) not in seen:
-                seen.add(key(name))
-                stops.append({kind: name.strip()})
-    stops.sort(key=lambda stop: key(name_of(stop)) != key(first))  # stable: the rest keeps its order
-    return stops[:MAX_PHOTOS]
+    for name in spots:
+        if key(name) and key(name) not in {key(stop["viewpoint"]) for stop in stops}:
+            stops.append({"viewpoint": name.strip()})
+    seen |= {key(stop["viewpoint"]) for stop in stops}
+    for name in rooms:
+        if key(name) and key(name) not in seen:
+            seen.add(key(name))
+            stops.append({"room": name.strip()})
+
+    def far(stop: dict[str, str]) -> int:
+        name = key(name_of(stop))
+        if name == key(first) or name in key(what):
+            return 0
+        return 1 if first and key(homes.get(name)) == key(first) else 2
+
+    return sorted(stops, key=far)[:MAX_PHOTOS]  # stable: the rest keeps its order
+
+
+def left(stops: list[dict], photos: dict[str, int]) -> tuple[dict, list[dict]]:
+    """The robot stands still at a stop: which one that is, and the stops after it. photos: how many each stop of this trip has."""
+    names = [str(stop.get("viewpoint") or stop.get("room")) for stop in stops]
+    last = max((n for n, name in enumerate(names) if photos.get(name)), default=-1)
+    at = last if last >= 0 and photos[names[last]] < stops[last].get("look_around", 1) else min(last + 1, len(stops) - 1)
+    return stops[at], stops[at + 1:]
 
 
 def around(stops: list[dict], looks: dict[str, str], sides: int) -> list[dict]:

@@ -1,0 +1,17 @@
+name: Idea
+description: What should it do?
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like it to do, and when would you use it?
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to help?
+      options:
+        - label: I would like to build it
+        - label: I can test it on my robot

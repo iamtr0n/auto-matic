@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.const import Platform
 
 DOMAIN = "auto_matic"
+DRIVE = f"{DOMAIN}_drive"  # where the one Drive lives in hass.data
 PLATFORMS = [Platform.ALARM_CONTROL_PANEL, Platform.BUTTON, Platform.IMAGE, Platform.SENSOR]
 
 # The only way this integration talks to the robot: public actions and one public event.
@@ -52,7 +53,7 @@ USE_ALWAYS, USE_PET = "always", "pet"
 ALARM_NONE, ALARM_BUILT_IN, ALARM_EXISTING = "none", "built_in", "existing"
 
 DEFAULTS = {
-    CONF_ROOM_SPOTS: False, CONF_CLEAR: False, CONF_SPOTS: [], CONF_ROOMS: [], CONF_HAZARDS: [], CONF_PHONES: [], CONF_PERSON_SENSORS: [], CONF_PET_SENSORS: [], CONF_PET_SPOTS: [],
+    CONF_ROOM_SPOTS: False, CONF_CLEAR: True, CONF_SPOTS: [], CONF_ROOMS: [], CONF_HAZARDS: [], CONF_PHONES: [], CONF_PERSON_SENSORS: [], CONF_PET_SENSORS: [], CONF_PET_SPOTS: [],
     CONF_ALARM_MODE: ALARM_NONE, CONF_PEOPLE: [], CONF_AUTO_ARM: False, CONF_DOORS: [], CONF_MOTION: [],
     CONF_EXIT_S: 60, CONF_ENTRY_S: 30, CONF_OUTPUTS: [], CONF_SIREN: False, CONF_KEEP_DAYS: 14,
 }

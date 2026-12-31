@@ -61,6 +61,7 @@ class Robot:
         self.photos: dict[str, bytes] = {}
         self.roll: set[str] = set()  # photos on the robot: it holds ten and then takes no more
         self.can_free, self.refused = True, 0
+        self.stuck = None  # a stop where it stands still without a photo
         self.saved, self.refuse, self.no_map = [], None, []  # no_map: how each next trip says that the map is not loaded
         hass.services.async_register("matic_robot", "save_photo_viewpoint", self.save, vol.Schema({vol.Required("entity_id"): str, vol.Required("name"): str, **{vol.Optional(k): vol.Coerce(float) for k in ("x", "y", "heading")}}))
         hass.services.async_register("matic_robot", "delete_photo_viewpoint", self.forget, vol.Schema({vol.Required("entity_id"): str, vol.Required("viewpoint"): str}))
@@ -135,6 +136,8 @@ class Robot:
                 await self.hold.wait()
             name = stop.get("viewpoint") or stop["room"]
             self.at = name
+            if name == self.stuck:
+                await asyncio.sleep(180)
             if name == self.miss:
                 answer["missed"].append({**stop, "reason": "photo_tour_no_arrival", "message": "It could not get there"})
                 continue

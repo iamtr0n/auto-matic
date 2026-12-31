@@ -460,6 +460,11 @@ SCENES = {
 }
 
 
+# One turn in the living room for the view all around: eight photos, each 45 degrees further to the left.
+for step in range(8):
+    SCENES[f"look_{step}"], CAMERA[f"look_{step}"] = living, (0.45, -0.55)
+
+
 def clear():
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o)
@@ -471,12 +476,16 @@ def shoot(name):
     lamp("AREA", (0, -0.6, 2.5), 60, 2.6, (1, 0.93, 0.84))
     lamp("SUN", (0, 0, 5), 3.2, color=(1, 0.93, 0.8), turn=(-52, 0, 24))
     x, y = CAMERA[name]
-    ball(x, y + 0.08, 0.1, 0.36, 0.36, 0.13, mat("f7f7f5", 0.25))  # the robot's own nose
-    bpy.ops.object.camera_add(location=(x, y, 0.3), rotation=(math.radians(98), 0, 0))
+    turn = math.radians(45 * int(name[5:])) if name.startswith("look_") else 0
+    ball(x - 0.08 * math.sin(turn), y + 0.08 * math.cos(turn), 0.1, 0.36, 0.36, 0.13, mat("f7f7f5", 0.25))  # the robot's own nose
+    bpy.ops.object.camera_add(location=(x, y, 0.3), rotation=(math.radians(90 if name.startswith("look_") else 98), 0, turn))
     scene, cam = bpy.context.scene, bpy.context.object.data
     scene.camera, cam.type = bpy.context.object, "PANO"
     where = cam if hasattr(cam, "panorama_type") else cam.cycles
     where.panorama_type, where.fisheye_fov, where.fisheye_lens = "FISHEYE_EQUISOLID", math.pi, 19.5
+    if name.startswith("look_"):  # the lens that www/page/around.js expects: 598 pixels for one radian
+        where.panorama_type, where.fisheye_fov = "FISHEYE_EQUIDISTANT", 1360 / 598
+    scene.render.resolution_y = 1360 if name.startswith("look_") else 1120  # square, or the lens is stretched. finish.py cuts it
     cam.clip_start = 0.01
     scene.render.filepath = f"{OUT}/{name}.png"
     bpy.ops.render.render(write_still=True)

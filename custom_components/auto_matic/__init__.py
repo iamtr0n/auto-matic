@@ -5,13 +5,14 @@ It adds nothing to the robot. It only asks the Matic integration (ProspectOre/ma
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_CONTROL
-from homeassistant.components import websocket_api
-from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components import panel_custom, websocket_api
+from homeassistant.components.frontend import add_extra_js_url, async_panel_exists, async_remove_panel
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, ServiceCall, callback
@@ -24,13 +25,15 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from . import matic
-from .const import ALARM_EXISTING, CONF_ALARM_MODE, CONF_PANEL, CONF_PERSON_SENSORS, CONF_PET_SENSORS, DOMAIN, MATIC_IN_HACS, PLATFORMS
-from .http import PhotoView, allowed, ws_runs
+from .const import ALARM_EXISTING, CONF_ALARM_MODE, CONF_PANEL, CONF_PERSON_SENSORS, CONF_PET_SENSORS, DOMAIN, DRIVE, MATIC_IN_HACS, PLATFORMS
+from .drive import Drive
+from .http import PhotoView, allowed, drive_commands, ws_runs
 from .rover import Rover
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 type RoverConfigEntry = ConfigEntry[Rover]
 PICTURES = f"/{DOMAIN}/setup"
+PAGE = "auto-matic"
 
 
 async def async_serve_pictures(hass: HomeAssistant) -> str:
@@ -46,7 +49,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_runs)
     card = f"/{DOMAIN}/auto-matic-card.js"
     await hass.http.async_register_static_paths([StaticPathConfig(card, str(Path(__file__).parent / "www" / "auto-matic-card.js"), True)])
-    add_extra_js_url(hass, f"{card}?v={(await async_get_integration(hass, DOMAIN)).version}")
+    version = (await async_get_integration(hass, DOMAIN)).version
+    add_extra_js_url(hass, f"{card}?v={version}")
+    # The version is part of the address, so that a browser never mixes the files of two versions.
+    await hass.http.async_register_static_paths([StaticPathConfig(f"/{DOMAIN}/{version}", str(Path(__file__).parent / "www" / "page"), True)])
+    drive = hass.data[DRIVE] = Drive(hass)
+    await drive.load()
+    drive_commands(hass, drive)
 
     def rover() -> Rover:
         if entry := next(iter(hass.config_entries.async_loaded_entries(DOMAIN)), None):
@@ -106,6 +115,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> boo
     rover = entry.runtime_data = Rover(hass, entry)
     await rover.load()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if not async_panel_exists(hass, PAGE):  # it stays while AutoMatic reloads, or the open page would close
+        version = (await async_get_integration(hass, DOMAIN)).version
+        await panel_custom.async_register_panel(hass, PAGE, "auto-matic-page", sidebar_title="AutoMatic", sidebar_icon="mdi:robot-vacuum", module_url=f"/{DOMAIN}/{version}/page.js")
 
     @callback
     def alarm(event: Event[EventStateChangedData]) -> None:
@@ -154,10 +166,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> boo
     if rover.config[CONF_PET_SENSORS]:
         entry.async_on_unload(async_track_state_change_event(hass, rover.config[CONF_PET_SENSORS], pet))
     entry.async_on_unload(hass.bus.async_listen("mobile_app_notification_action", rover.alert.pressed))
-    entry.async_on_unload(entry.add_update_listener(lambda hass, entry: hass.config_entries.async_reload(entry.entry_id)))
+
+    async def changed(hass: HomeAssistant, entry: RoverConfigEntry) -> None:
+        """New settings, but never in the middle of a round or a countdown."""
+        while rover.running or rover.alert.counting:
+            await asyncio.sleep(1)
+        await hass.config_entries.async_reload(entry.entry_id)
+
+    entry.async_on_unload(entry.add_update_listener(changed))
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> bool:
+    if entry.disabled_by:
+        await hass.data[DRIVE].let_go()
     await entry.runtime_data.stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> None:
+    await hass.data[DRIVE].let_go()
+    async_remove_panel(hass, PAGE, warn_if_unknown=False)

@@ -45,6 +45,7 @@ from .const import (
     CONF_SPOTS,
     DEFAULTS,
     DOMAIN,
+    DRIVE,
     EVENT_FINISHED,
     EVENT_PET,
     MATIC,
@@ -62,6 +63,7 @@ NO_PHOTO = "photo_tour_no_photo"
 MAP_WAIT_S, MAP_RETRY_S = 120, 5
 DOCK_WAIT_S, DOCK_POLL_S = 300, 1
 PARKED_S = 20  # standing still this long after a trip: it is not on its way home, someone drove it there
+STUCK_S = 45  # it stands at a stop and no photo comes, usually too close to furniture to turn. A photo takes about 15 s, that integration waits three minutes.
 AI_S, AI_TRIES = 60, 2  # seconds for one photo, and how often in a row it may run out of time
 QUESTION = (
     "This photo was taken by a small robot on the floor of a home. person: is a real human in it, or any part of one? "
@@ -297,7 +299,7 @@ class Rover:
 
     @callback
     def start(self, kind: str, what: str, *, first: str | None = None, minutes: int = 0, sent: bool = False, by: Context | None = None) -> None:
-        """kind: protocol, quick, patrol or pet. sent: a trigger did this, not a person's button."""
+        """kind: protocol, quick, patrol, pet or try. sent: a trigger did this, not a person's button."""
         if self.running:
             if not (sent and self.run and not self.run["sent"]):  # an alarm goes before a round someone asked for
                 raise HomeAssistantError("The robot is already out")
@@ -331,12 +333,19 @@ class Rover:
         try:
             if before and not before.done():
                 await asyncio.wait({before})
+            await self.hass.data[DRIVE].let_go()  # whoever drives it by hand: this goes first
             if hazard := self._hazard():
                 raise HomeAssistantError(f"It stays on its dock: {hazard}")
+            if run["kind"] == "try":  # one spot, the way an alarm would go there
+                self.publish("quick_look")
+                await self._trip(run, [{"viewpoint": run["first"]}], "quick")
+                if not run["photos"]:
+                    run["error"], state = next((m["why"] for m in run["missed"] if m["why"]), None) or "No photo came back from there", "failed"
+                return
             if run["kind"] == "pet":
                 await self._search(run)
                 return
-            stops = rules.order(self.config[CONF_SPOTS], self.config[CONF_ROOMS], run["first"])
+            stops = rules.order(self.config[CONF_SPOTS], self.config[CONF_ROOMS], run["first"], run["what"], matic.homes(self.hass, self.config[CONF_ROBOT]))
             if not stops:
                 raise HomeAssistantError("No rooms or places are set up")
             self.publish("quick_look")
@@ -344,6 +353,8 @@ class Rover:
                 await self._trip(run, stops, "quick")
             else:
                 await self._look_around(run, stops, SIDES, "quick")
+            missed = {m["stop"] for m in run["missed"]}  # not again in this run: it costs time that the other places need
+            stops = [stop for stop in stops if rules.name_of(stop) not in missed]
             shown: dict[str, dict[str, Any]] = {}  # one photo of each area, the one with a person when there is one
             for photo in run["photos"]:
                 if photo["stop"] not in shown or (photo["person"] and not shown[photo["stop"]]["person"]):
@@ -354,7 +365,7 @@ class Rover:
                 self.publish("closer_look")
                 await self._look_around(run, stops, TURNS if len(stops) * TURNS <= MAX_PHOTOS else SIDES, "closer")
             end = monotonic() + minutes * 60
-            while run["kind"] == "patrol" and monotonic() < end:
+            while stops and run["kind"] == "patrol" and monotonic() < end:
                 self.publish("patrol")
                 await self._look_around(run, stops, SIDES, "patrol")
         except asyncio.CancelledError:
@@ -390,7 +401,7 @@ class Rover:
         if run["kind"] == "pet" and not run["error"]:
             text = self._pet_text(run)
         self.hass.bus.async_fire(EVENT_FINISHED, {"id": run["id"], "state": state, "summary": text, "photos": len(run["photos"])})
-        if run["kind"] not in ("quick", "pet") and state == "done":
+        if run["kind"] not in ("quick", "pet", "try") and state == "done":
             await self.alert.push(run["what"], text, self.url(run["id"], "full", "areas.jpg") if run["photos"] else None)
 
     async def prune(self, _now=None) -> None:
@@ -412,6 +423,8 @@ class Rover:
         if hazard := self._hazard():
             raise HomeAssistantError(f"It stays on its dock: {hazard}")
         robot, line = self.config[CONF_ROBOT], asyncio.Queue()
+        photos: dict[str, int] = {}
+        moved = dt_util.utcnow()
         if await matic.async_problem(self.hass):
             raise HomeAssistantError("The connection to the robot is missing. See Settings > Repairs.")
         if (state := self.hass.states.get(robot)) is None or state.state == "unavailable":
@@ -419,7 +432,10 @@ class Rover:
 
         @callback
         def taken(event: Event) -> None:
+            nonlocal moved
             if event.data.get("entity_id") == robot:
+                name = str(event.data.get("viewpoint") or event.data.get("room"))
+                photos[name], moved = photos.get(name, 0) + 1, dt_util.utcnow()
                 if "viewpoint" not in event.data:
                     self._learn(rules.name_of(event.data))
                 self._free(event.data["photo_id"])
@@ -432,10 +448,36 @@ class Rover:
                 except Exception as err:  # noqa: BLE001 - one bad photo must not end the trip
                     _LOGGER.warning("Photo skipped: %r", err)
 
+        async def stuck() -> None:
+            began = moved
+            while True:
+                await asyncio.sleep(DOCK_POLL_S)
+                state = self.hass.states.get(robot)
+                if state and state.state == "idle" and state.last_changed > began and dt_util.utcnow() - max(state.last_changed, moved) > timedelta(seconds=STUCK_S):
+                    return
+
+        rest: list[dict[str, Any]] = []
         unsub, looking = self.hass.bus.async_listen(PHOTO_TAKEN, taken), self.hass.async_create_background_task(look(), "auto_matic photos")
         try:
             self._sent_out = True
-            result = await self._drive(stops)
+            driving, standing = asyncio.ensure_future(self._drive(stops)), asyncio.ensure_future(stuck())
+            try:
+                await asyncio.wait({driving, standing}, return_when=asyncio.FIRST_COMPLETED)
+                if driving.done():
+                    result = driving.result()
+                else:
+                    at, rest = rules.left(stops, photos)
+                    where = rules.name_of(at)
+                    result = {"missed": [{**at, "message": f"The robot stopped at {where} but took no photo. It probably could not turn to the saved direction: move that spot a little away from furniture and walls."}]}
+                    _LOGGER.warning("No photo at %s after %s seconds, going on without it", where, STUCK_S)
+                    driving.cancel()
+                    await asyncio.gather(driving, return_exceptions=True)
+                    await self._quietly_home()  # it takes the next trip from its dock
+            finally:
+                standing.cancel()
+                if not driving.done():
+                    driving.cancel()
+                    await asyncio.gather(driving, return_exceptions=True)
             line.put_nowait(None)
             await asyncio.gather(looking, *self._saving, return_exceptions=True)
             self._saving.clear()
@@ -448,6 +490,8 @@ class Rover:
         run["missed"] += [{"stop": rules.name_of(m), "why": m.get("message")} for m in missed]
         if error := result.get("error"):
             raise HomeAssistantError(error.get("message") or error.get("reason") or "The trip ended early")
+        if rest:
+            await self._trip(run, rest, phase)
 
     async def _drive(self, stops: list[dict[str, Any]]) -> dict[str, Any]:
         """Ask for the trip. For about a minute after Home Assistant starts the robot's map is still loading. An alarm can come in that minute, so wait for the map."""

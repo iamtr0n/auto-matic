@@ -3,6 +3,7 @@ const LABEL = { idle: 'On its dock', quick_look: 'Quick look', closer_look: 'Clo
 const ALARM = { disarmed: 'Disarmed', arming: 'Arming…', armed_home: 'Armed home', armed_away: 'Armed away', pending: 'Disarm now', triggered: 'ALARM' };
 const BUSY = ['quick_look', 'closer_look', 'patrol', 'find_pet'], STEP = 420, AHEAD = 4;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k !== null)); return e; };
+const many = n => n === 1 ? '1 photo' : `${n} photos`;
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* One photo melts into the next at a steady speed. The next four are loaded ahead; a late or broken one is skipped, never waited for. */
@@ -57,7 +58,7 @@ class AutoMaticCard extends HTMLElement {
       button{transition:background-color .15s,transform .15s cubic-bezier(.22,1,.36,1)}
       @media (prefers-reduced-motion:no-preference){.run,.view:not([hidden]),.row button{animation:rise .45s cubic-bezier(.22,1,.36,1) both}.run:nth-child(2){animation-delay:.06s}.run:nth-child(n+3){animation-delay:.12s}}
       @keyframes rise{from{opacity:0;transform:translateY(10px)}}
-    </style><ha-card><div class="top"><div><h2>AutoMatic</h2><p aria-live="polite"></p></div><span class="tag"></span></div>
+    </style><ha-card><div class="top"><div><h2>AutoMatic</h2><p aria-live="polite"></p></div><span class="tag"></span><button data-do="page" hidden>Map and controls</button></div>
       <div class="home"><div class="row go"></div><div class="row arm"></div><p class="err" role="alert" hidden></p><div class="runs"></div></div>
       <div class="view" hidden><div class="stage"></div><div class="cap"><b></b><span></span></div><p class="note"></p><input type="range" min="0" value="0" aria-label="Place in the photos">
         <div class="row"><button data-do="back">All runs</button><button data-do="prev" aria-label="Photo before">‹</button><button class="main" data-do="play">Play</button><button data-do="next" aria-label="Next photo">›</button></div>
@@ -82,11 +83,13 @@ class AutoMaticCard extends HTMLElement {
     if (!s) { this.$('.top p').textContent = 'Set up AutoMatic under Devices & services'; return; }
     const a = s.attributes, busy = BUSY.includes(s.state), alarm = a.alarm && this._hass.states[a.alarm], own = alarm && this._hass.entities?.[a.alarm]?.platform === 'auto_matic';
     const sig = JSON.stringify([s.state, a.run, a.photos, a.error, alarm?.state]); if (sig === this.sig) return; this.sig = sig;
-    this.$('.top p').textContent = [LABEL[s.state] || s.state, busy && a.last_area, busy && a.photos && `${a.photos} photos`, s.state === 'failed' && a.error].filter(Boolean).join(' · ');
+    if (this.config.page) this.$('h2').textContent = 'Watchdog and photos';
+    this.$('.top p').textContent = this.config.page && !busy && s.state !== 'failed' ? 'It goes to your spots by itself and takes photos.' : [LABEL[s.state] || s.state, busy && a.last_area, busy && a.photos && many(a.photos), s.state === 'failed' && a.error].filter(Boolean).join(' · ');
     const tag = this.$('.tag'); tag.hidden = !alarm; tag.textContent = alarm ? ALARM[alarm.state] || alarm.state : ''; tag.classList.toggle('hot', ['triggered', 'pending'].includes(alarm?.state) || !!a.person && busy);
     this.$('.go').replaceChildren(...busy ? [this.btn('Stop and go home', { do: 'stop' }, 'end')] : [this.btn('Start watchdog', { do: 'start' }, 'main'), this.btn('Quick look', { do: 'quick_look' }), this.btn('Find pet', { do: 'find_pet' })]);
     this.$('.arm').hidden = !own;
     if (own) this.$('.arm').replaceChildren(...alarm.state === 'disarmed' ? [this.btn('Arm away', { do: 'arm_away' }), this.btn('Arm home', { do: 'arm_home' })] : [this.btn('Disarm', { do: 'disarm' })]);
+    this.$('[data-do=page]').hidden = !!this.config.page || !this._hass.user?.is_admin || !this._hass.panels?.['auto-matic'];
     this.alarm = a.alarm; this.fetch();
   }
 
@@ -106,7 +109,7 @@ class AutoMaticCard extends HTMLElement {
     const when = new Date(run.started).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
     const play = this.btn('▶', { run: run.id, play: 1 }, 'play'); play.setAttribute('aria-label', `Play ${run.what}`);
     return el('section', { className: 'run' },
-      el('header', {}, el('div', {}, el('h3', { textContent: run.what }), el('p', { className: 'meta', textContent: `${when} · ${run.photos.length} photos` })),
+      el('header', {}, el('div', {}, el('h3', { textContent: run.what }), el('p', { className: 'meta', textContent: `${when} · ${many(run.photos.length)}` })),
         person || moved || judged ? el('span', { className: 'tag' + (person && !judged ? ' hot' : ''), textContent: judged || (person ? 'Person' : 'Changed') }) : null, play),
       el('div', { className: 'grid' }, ...[...areas.values()].map(p => {
         const img = el('img', { alt: '', loading: 'lazy' }); this.link(run, p, 'thumb').then(u => { img.src = u; }, () => {});
@@ -139,6 +142,7 @@ class AutoMaticCard extends HTMLElement {
     if (d.run) return this.show(this.runs.find(r => r.id === d.run), d.file, d.play);
     try {
       switch (d.do) {
+        case 'page': history.pushState(null, '', '/auto-matic'); return window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
         case 'back': this.film.stop(); this.open = null; this.$('.home').hidden = false; this.$('.view').hidden = true; return this.fetch();
         case 'prev': return step(-1);
         case 'next': return step(1);

@@ -72,6 +72,27 @@ async def test_buttons_and_a_missed_stop(hass, robot, setup, finish, hass_ws_cli
     assert (await ws.receive_json())["result"][0]["judged"] == "false_alarm"
 
 
+async def test_a_spot_where_it_gets_stuck_costs_an_alarm_no_minutes(hass, robot, setup, finish, monkeypatch):
+    monkeypatch.setattr("custom_components.auto_matic.rover.STUCK_S", 0.05)
+    rover, robot.stuck = await setup(rooms=[], spots=["Hall", "Back door", "Stairs"]), "Back door"
+    async with asyncio.timeout(5):
+        rover.start("protocol", "Back door opened", sent=True)
+        await finish(rover)
+    assert [[s["viewpoint"] for s in trip] for trip in robot.trips] == [["Back door", "Hall", "Stairs"], ["Hall", "Stairs"], ["Hall", "Stairs"]]
+    assert rover.state == "done" and robot.refused == 0
+    assert [m["stop"] for m in rover.run["missed"]] == ["Back door"] and "move that spot" in rover.run["missed"][0]["why"]
+    assert {p["stop"] for p in rover.run["photos"]} == {"Hall", "Stairs"} and len(rover.run["photos"]) == 10
+
+
+async def test_stuck_everywhere_still_ends(hass, robot, setup, finish, monkeypatch):
+    monkeypatch.setattr("custom_components.auto_matic.rover.STUCK_S", 0.05)
+    rover, robot.stuck = await setup(rooms=[], spots=["Hall"]), "Hall"
+    async with asyncio.timeout(5):
+        rover.start("patrol", "Patrol", minutes=5)
+        await finish(rover)
+    assert len(robot.trips) == 1 and len(rover.run["missed"]) == 1 and not rover.run["photos"] and robot.docks
+
+
 async def test_photos_need_a_login(hass, robot, setup, finish, hass_client_no_auth):
     rover = await setup()
     rover.start("quick", "Quick look")
@@ -448,8 +469,8 @@ async def test_an_administrator_lets_it_save_spots_and_an_alarm_only_uses_them(h
     assert await look(hass_admin_user) == [once, all_round] and await look() == [all_round]
 
 
-async def test_without_a_yes_it_saves_no_spots_and_deletes_nothing(hass, robot, setup, finish, hass_admin_user):
-    rover = await setup(spots=[], rooms=["Kitchen"])
+async def test_switched_off_it_saves_no_spots_and_deletes_nothing(hass, robot, setup, finish, hass_admin_user):
+    rover = await setup(clear_robot=False, spots=[], rooms=["Kitchen"])
     rover.start("quick", "Quick look", by=Context(user_id=hass_admin_user.id))
     await finish(rover)
     assert rover.state == "done" and not robot.saved and len(robot.roll) == 1

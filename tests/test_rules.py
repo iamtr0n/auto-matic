@@ -14,6 +14,23 @@ def test_the_place_of_the_trigger_comes_first_and_nothing_twice():
     assert rules.order(["A"], [], "somewhere else") == [{"viewpoint": "A"}]
 
 
+def test_a_door_that_opens_sends_it_to_its_own_spot_and_never_to_a_place_the_robot_picks():
+    homes = {"stairs": "Hall", "frontdoor": "Hall", "backdoor": "Kitchen"}
+    spots, rooms = ["Stairs", "Back door", "Front door"], ["Kitchen", "Hall", "Den"]
+    names = [rules.name_of(s) for s in rules.order(spots, rooms, "Hall", "Front door lock opened", homes)]
+    assert names == ["Front door", "Stairs", "Back door", "Den"]  # Kitchen and Hall have a spot, so not as a room
+    assert rules.name_of(rules.order(spots, rooms, "Kitchen", "Window opened", homes)[0]) == "Back door"
+    assert rules.order(["Kitchen"], ["Kitchen"], None, "", {"kitchen": "Kitchen"}) == [{"viewpoint": "Kitchen"}]
+
+
+def test_where_it_is_stuck():
+    stops = [{"viewpoint": "A", "look_around": 3}, {"viewpoint": "B"}, {"room": "C"}]
+    assert rules.left(stops, {}) == (stops[0], stops[1:])
+    assert rules.left(stops, {"A": 2}) == (stops[0], stops[1:])
+    assert rules.left(stops, {"A": 3}) == (stops[1], stops[2:])
+    assert rules.left(stops, {"A": 3, "B": 1, "C": 1}) == (stops[2], [])
+
+
 @pytest.mark.parametrize("spots", [1, 3, 5, 11, 12, 20])
 def test_no_trip_asks_for_more_than_twelve_photos_and_no_stop_is_lost(spots):
     stops = rules.order([f"Spot {n}" for n in range(spots)], [], None)

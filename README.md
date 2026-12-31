@@ -85,7 +85,7 @@ You can use both.
 | An alarm in Home Assistant | **Your existing alarm** | That alarm going off. |
 | Your own automations | **No alarm** | The buttons, or the action `auto_matic.start`. |
 
-For the last one there is a blueprint, "Start when something happens" ([import it](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fiamtr0n%2Fauto-matic%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fautomatic%2Fstart_on_trigger.yaml)): pick your sensors and, if you like, "only while everyone is away".
+For the last one there is a blueprint, "Start when something happens" ([import it](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fiamtr0n%2Fauto-matic%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fauto_matic%2Fstart_on_trigger.yaml)): pick your sensors and, if you like, "only while everyone is away".
 
 ```yaml
 action: auto_matic.start

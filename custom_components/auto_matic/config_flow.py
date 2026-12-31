@@ -16,18 +16,23 @@ from .const import (
     ALARM_BUILT_IN,
     ALARM_EXISTING,
     ALARM_NONE,
+    CHECK_AWAY,
+    CHECK_NIGHT,
     CONF_AI,
     CONF_ALARM_MODE,
     CONF_AUTO_ARM,
+    CONF_CHECKS,
     CONF_CLEAR,
     CONF_CODE,
     CONF_DOORS,
     CONF_ENTRY_S,
+    CONF_EVERY_H,
     CONF_EXIT_S,
     CONF_HAZARDS,
     CONF_KEEP_DAYS,
     CONF_MOTION,
     CONF_NAME,
+    CONF_NIGHT_AT,
     CONF_OUTPUTS,
     CONF_PANEL,
     CONF_PEOPLE,
@@ -41,11 +46,14 @@ from .const import (
     CONF_ROOMS,
     CONF_SIREN,
     CONF_SPOTS,
+    CONF_TELL,
     CONF_USE,
     DEFAULTS,
     DOMAIN,
     MATIC,
     MATIC_IN_HACS,
+    TELL_ALWAYS,
+    TELL_ODD,
     USE_ALWAYS,
     USE_PET,
 )
@@ -138,6 +146,16 @@ def _alerts(hass: HomeAssistant) -> dict:
     }
 
 
+def _checks(_hass: HomeAssistant) -> dict:
+    return {
+        vol.Optional(CONF_CHECKS): sel.SelectSelector(sel.SelectSelectorConfig(options=[CHECK_NIGHT, CHECK_AWAY], multiple=True, translation_key=CONF_CHECKS, mode=sel.SelectSelectorMode.LIST)),
+        vol.Optional(CONF_NIGHT_AT): sel.TimeSelector(),
+        vol.Optional(CONF_EVERY_H): _number(1, 24, "h"),
+        vol.Optional(CONF_PEOPLE): _entities("person"),
+        vol.Required(CONF_TELL): sel.SelectSelector(sel.SelectSelectorConfig(options=[TELL_ODD, TELL_ALWAYS], translation_key=CONF_TELL, mode=sel.SelectSelectorMode.LIST)),
+    }
+
+
 def _pet(hass: HomeAssistant) -> dict:
     return {
         vol.Optional(CONF_AI): _entities("ai_task", many=False),
@@ -146,7 +164,7 @@ def _pet(hass: HomeAssistant) -> dict:
     }
 
 
-PAGES = {"robot": _robot, "alarm": _alarm, "alerts": _alerts, "pet": _pet}
+PAGES = {"robot": _robot, "alarm": _alarm, "checks": _checks, "alerts": _alerts, "pet": _pet}
 
 
 def problem(data: dict[str, Any]) -> dict[str, str]:
@@ -155,6 +173,8 @@ def problem(data: dict[str, Any]) -> dict[str, str]:
     if data.get(CONF_ALARM_MODE) == ALARM_EXISTING and not data.get(CONF_PANEL):
         return {CONF_PANEL: "no_panel"}
     if data.get(CONF_ALARM_MODE) == ALARM_BUILT_IN and data.get(CONF_AUTO_ARM) and not data.get(CONF_PEOPLE):
+        return {CONF_PEOPLE: "no_people"}
+    if CHECK_AWAY in data.get(CONF_CHECKS, []) and not data.get(CONF_PEOPLE):
         return {CONF_PEOPLE: "no_people"}
     return {}
 
@@ -186,7 +206,7 @@ class AutoMaticFlow(ConfigFlow, domain=DOMAIN):
             self._data |= given
             return None
         schema = self.add_suggested_values_to_schema(vol.Schema(fields), {**DEFAULTS, **_found(self.hass), **self._data, **(given or {})})
-        picture = await self._picture({"user": "robot", "alerts": "alerts"}.get(step, "alarm"))
+        picture = await self._picture({"user": "robot", "checks": "checks", "alerts": "alerts"}.get(step, "alarm"))
         return self.async_show_form(step_id=step, data_schema=schema, errors=errors, description_placeholders=picture)
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -199,13 +219,16 @@ class AutoMaticFlow(ConfigFlow, domain=DOMAIN):
         """One question. Only who wants an alarm sees the rest."""
         if page := await self._page(_alarm_mode(self.hass), "alarm", user_input, check=False):
             return page
-        return await {ALARM_BUILT_IN: self.async_step_built_in, ALARM_EXISTING: self.async_step_panel}.get(self._data[CONF_ALARM_MODE], self.async_step_alerts)()
+        return await {ALARM_BUILT_IN: self.async_step_built_in, ALARM_EXISTING: self.async_step_panel}.get(self._data[CONF_ALARM_MODE], self.async_step_checks)()
 
     async def async_step_built_in(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return await self._page(_built_in(self.hass), "built_in", user_input) or await self.async_step_alerts()
+        return await self._page(_built_in(self.hass), "built_in", user_input) or await self.async_step_checks()
 
     async def async_step_panel(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return await self._page(_panel(self.hass), "panel", user_input) or await self.async_step_alerts()
+        return await self._page(_panel(self.hass), "panel", user_input) or await self.async_step_checks()
+
+    async def async_step_checks(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._page(_checks(self.hass), "checks", user_input) or await self.async_step_alerts()
 
     async def async_step_alerts(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         fields = {k: v for k, v in _alerts(self.hass).items() if k != CONF_SIREN or self._data[CONF_ALARM_MODE] != ALARM_NONE}
@@ -218,7 +241,7 @@ class _OnDock(Exception):
 
 class AutoMaticOptions(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["robot", "place", "alarm", "alerts", "pet"])
+        return self.async_show_menu(step_id="init", menu_options=["place", "alarm", "checks", "robot", "alerts", "pet"])
 
     async def _page(self, name: str, given: dict[str, Any] | None) -> ConfigFlowResult:
         now = {**DEFAULTS, **self.config_entry.data, **self.config_entry.options}
@@ -259,6 +282,9 @@ class AutoMaticOptions(OptionsFlow):
 
     async def async_step_alerts(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._page("alerts", user_input)
+
+    async def async_step_checks(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._page("checks", user_input)
 
     async def async_step_pet(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._page("pet", user_input)

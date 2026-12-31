@@ -21,16 +21,16 @@ const HTML = `<link rel="stylesheet" href="${new URL('./page.css', import.meta.u
   <div class="admin" hidden>
     <div class="now"><p class="doing" role="status"></p><span class="battery"></span><button data-do="stop" class="danger">${icon('stop')}Stop</button><button data-do="home">${icon('home')}Send home</button></div>
     <p class="err" role="alert" hidden></p>
-    <section class="guide" hidden aria-labelledby="guide"><h2 id="guide">Show it where to look</h2>
-      <ol><li><b>Choose Add a spot.</b> Start with your front door.</li><li><b>Press where it should stand and drag towards the door.</b> Leave it some room to turn.</li><li><b>Save it, then choose Try it.</b> It drives there and shows you the photo.</li></ol>
+    <section class="guide" hidden aria-labelledby="guide"><h2 id="guide">Where should it look in an alarm?</h2>
+      <ol><li><b>Choose Add a spot.</b> Start with your front door, then other doors and the stairs. In an alarm the robot goes there first.</li><li><b>Press where it should stand and drag towards the door.</b> Leave it some room to turn.</li><li><b>Save it, then choose Try it.</b> It finds its own way, around furniture and whatever stands there, and shows you the photo.</li></ol>
       <p class="off" hidden>Photo trips are still off for this robot. Turn them on under Settings, Devices &amp; services, AutoMatic, Configure, Rooms and places.</p></section>
     <div class="desk">
       <section class="plan" aria-label="Map">
         <div class="paper"><svg class="floor" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Floor plan"></svg><p class="wait">Loading the map</p>
           <p class="hint"></p><button class="round fit" data-do="fit" aria-label="Show the whole floor">${icon('fit')}</button></div>
         <div class="under"><button data-do="add" class="main">${icon('add')}Add a spot</button><div class="chips" role="group" aria-label="Your spots"></div></div>
-        <form class="edit" hidden><label>Name<input name="name" maxlength="60" required autocomplete="off" placeholder="Front door"></label>
-          <fieldset><legend>Go there</legend><label><input type="radio" name="use" value="always" checked><span>On every round</span></label><label><input type="radio" name="use" value="pet"><span>Only to find a pet</span></label></fieldset>
+        <form class="edit" hidden><label>Name<input name="name" maxlength="60" required autocomplete="off" placeholder="Front door" list="names"></label><datalist id="names"><option>Front door</option><option>Back door</option><option>Garage door</option><option>Stairs</option><option>Hallway</option></datalist>
+          <fieldset><legend>When should it go there?</legend><label><input type="radio" name="use" value="always" checked><span>In an alarm and on every round</span></label><label><input type="radio" name="use" value="pet"><span>Only to find a pet</span></label></fieldset>
           <label class="way">Direction<input type="range" name="h" min="0" max="355" step="5"></label>
           <p class="tight" role="status" hidden>Something stands close to this place, so it may not be able to turn here. A little more room works better.</p>
           <div class="row"><button type="button" data-do="here">Use where it stands now</button><span class="gap"></span><button type="button" data-do="cancel">Cancel</button><button class="main" type="submit">Save spot</button></div></form>
@@ -150,14 +150,14 @@ class AutoMaticPage extends HTMLElement {
   /* ── spots ── */
   mine() { return (this.plan?.spots || []).filter(s => s.use); }
   chips() {
-    const l = this.mine(); this.$('.guide').hidden = !!l.length || !this.plan?.rooms.length;
+    const l = this.mine(); this.$('.guide').hidden = l.some(s => s.use === 'always') || !this.plan?.rooms.length;
     this.$('.chips').replaceChildren(...l.map(s => { const b = el('button', { type: 'button', className: s.use, textContent: s.name }); b.dataset.do = 'pick'; b.dataset.name = s.name; b.setAttribute('aria-pressed', s.name === this.chosen); return b; }));
     if (this.chosen && !this.plan.spots.some(s => s.name === this.chosen)) this.pick(null);
   }
   hint() { this.$('.hint').textContent = !this.plan?.rooms.length ? '' : this.draft ? (this.draft.x == null ? 'Press where it should stand, then drag towards what it should see' : 'Drag from the spot to turn it') : 'Tap a room to send it there'; }
   pick(name) {
     if (this.draft) return; this.chosen = this.map.chosen = name; const s = this.plan?.spots.find(x => x.name === name), box = this.$('div.spot'); box.hidden = !s; this.map.draw(); this.chips(); this.sure(false); if (!s) return;
-    box.querySelector('h3').textContent = s.name; box.querySelector('p').textContent = { always: 'It goes there on every round.', pet: 'It goes there to find a pet.' }[s.use] || 'AutoMatic does not use this spot yet. Choose Move to add it.';
+    box.querySelector('h3').textContent = s.name; box.querySelector('p').textContent = { always: 'It goes there first, in an alarm and on every round.', pet: 'It goes there to find a pet.' }[s.use] || 'AutoMatic does not use this spot yet. Choose Move to add it.';
   }
   sure(on) { const b = this.$('[data-do=forget]'); b.dataset.sure = on ? '1' : ''; b.textContent = on ? 'Delete for good' : 'Delete'; }
   edit(spot) {

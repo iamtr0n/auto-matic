@@ -4,8 +4,6 @@ None of these are promised, and none of them are in AutoMatic today. Take one if
 
 **With what the Matic integration offers now**
 
-- *Bedtime round*: one photo of the doors and the stove, at a fixed time.
-- *Back from holiday*: a quick look every day at a random time.
 - *Compare with yesterday*: what is not where it was?
 - *After a power cut or a leak alarm has ended*: go and see what it looks like.
 - *Lights*: turn on the light in the room it is about to photograph.

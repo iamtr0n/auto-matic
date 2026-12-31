@@ -35,6 +35,10 @@ async def test_setup_on_screen_then_change_it(hass, robot, setup):
     flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"auto_arm": True})
     assert flow["errors"] == {"people": "no_people"}
     flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"auto_arm": False})
+    assert flow["step_id"] == "checks"
+    flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"checks": ["away"], "checks_tell": "odd"})
+    assert flow["errors"] == {"people": "no_people"}
+    flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"checks": ["night"], "night_at": "03:00:00", "checks_tell": "always"})
     assert flow["step_id"] == "alerts"
 
 
@@ -47,12 +51,14 @@ async def test_the_robot_and_its_rooms_are_filled_in(hass, robot):
 
 
 async def test_each_alarm_choice_leads_to_its_own_page(hass, robot):
-    for mode, page in (("none", "alerts"), ("existing", "panel"), ("built_in", "built_in")):
+    for mode, page in (("none", "checks"), ("existing", "panel"), ("built_in", "built_in")):
         flow = await hass.config_entries.flow.async_init("auto_matic", context={"source": "user"})
         flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"robot": ROBOT, "rooms": ["Den"]})
         flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"alarm_mode": mode})
         assert flow["step_id"] == page
-        assert mode != "none" or "person_alarm" not in flow["data_schema"].schema
+        if mode == "none":
+            flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"checks_tell": "odd"})
+        assert mode != "none" or flow["step_id"] == "alerts" and "person_alarm" not in flow["data_schema"].schema
 
 
 async def test_no_matic(hass):
@@ -182,6 +188,7 @@ async def test_a_pet_place_also_looks_a_bit_left_and_right(hass, robot, setup, h
     assert rover.entry.options["pet_spots"] == ["Couch", "Couch · 2", "Couch · 3"] and rover.entry.options["spots"][-1] == "Hall"
     views = [e.data["service_data"] for e in calls if "heading" in e.data["service_data"]]
     assert [(v["x"], v["y"], v["heading"]) for v in views] == [(1.0, 2.0, 40.0), (1.0, 2.0, -40.0)]
+    await hass.async_block_till_done()  # it reloads after every place
 
 
 async def test_old_photo_spots_are_offered_but_never_used_by_themselves(hass, robot, setup):

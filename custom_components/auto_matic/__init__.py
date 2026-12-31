@@ -25,6 +25,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from . import matic
+from .checks import Checks
 from .const import ALARM_EXISTING, CONF_ALARM_MODE, CONF_PANEL, CONF_PERSON_SENSORS, CONF_PET_SENSORS, DOMAIN, DRIVE, MATIC_IN_HACS, PLATFORMS
 from .drive import Drive
 from .http import PhotoView, allowed, drive_commands, ws_runs
@@ -76,7 +77,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         await rover().find_pet(call.context)
 
     async def stop(_call: ServiceCall) -> None:
-        await rover().stop()
+        await rover().stop(home=True)
 
     async def person_seen(call: ServiceCall) -> None:
         await rover().seen(call.data["where"], call.data["note"], asked=True)
@@ -154,7 +155,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> boo
         else:
             ir.async_delete_issue(hass, DOMAIN, "connection")
 
+    async def left_waiting(_now=None) -> None:
+        entry.async_create_background_task(hass, rover.clean.after_restart(), "auto_matic waiting clean")
+
     entry.async_on_unload(async_at_started(hass, connected))
+    entry.async_on_unload(async_at_started(hass, left_waiting))
+    entry.async_on_unload(Checks(rover).start())
     entry.async_on_unload(async_track_time_interval(hass, connected, timedelta(minutes=5)))
     # Old photos also go when the robot never runs.
     entry.async_create_background_task(hass, rover.prune(), "auto_matic prune")

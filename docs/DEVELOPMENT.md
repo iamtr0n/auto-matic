@@ -9,6 +9,8 @@ ruff check . && pytest
 | File | What it does |
 | --- | --- |
 | `rover.py` | One run: quick look, closer look, home. |
+| `clean.py` | Something happens during a clean: pause it, visit the stops one by one, go on with it. |
+| `checks.py` | Rounds by itself, at night and while nobody is home. |
 | `drive.py` | Driving by hand: joystick, a tap on the map, photos, all around, spots. Administrators only. |
 | `matic.py` | The public actions of the Matic integration. |
 | `link.py` | The only file that looks inside the Matic integration: map, position, joystick, single photo. If an update of it breaks something, look here first. |

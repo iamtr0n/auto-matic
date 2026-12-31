@@ -2,9 +2,14 @@
 
 <img src="docs/images/built-with-ai.svg" width="100%" alt="Built 100% with AI. Code, tests, words and pictures. A human had the idea.">
 
-**Your robot vacuum, on watch.** When your alarm goes off, a door opens while you are away, or you press a button, your Matic drives from room to room, takes a photo in each one and sends you what it finds.
+**Your robot vacuum, on watch.** Your alarm goes off, or a door opens while you are away. Your Matic drives to the spots **you** chose, such as the front door and the stairs, takes photos and sends you what it finds.
 
-AutoMatic is an add-on for [Home Assistant](https://www.home-assistant.io), and it can also **find your dog or cat**.
+- **You choose where it looks in an alarm.** Those spots always come first.
+- **It finds its own way.** It knows its map, sees what stands there and drives around it.
+- **It drops the cleaning for it.** If something happens during a clean, it pauses, looks, and goes on cleaning afterwards.
+- **It checks by itself**, if you like: at night while you sleep, and while nobody is home. It tells you every time, or only when something is off.
+
+AutoMatic is an add-on for [Home Assistant](https://www.home-assistant.io). It can also [find your dog or cat](#find-the-pet-dogs-and-cats).
 
 > **Credit where it is due.** AutoMatic is built on **[Matic (Unofficial)](https://github.com/ProspectOre/matic-home-assistant) by [ProspectOre](https://github.com/ProspectOre)**. That project is what connects a Matic to Home Assistant, draws the map and takes the photos. You install it first, and AutoMatic would be nothing without it. AutoMatic is not a fork: it contains none of its code and changes nothing in it.
 
@@ -21,7 +26,12 @@ AutoMatic is an add-on for [Home Assistant](https://www.home-assistant.io), and 
 Yes, all of it. Every line of code, every test, this page and the drawings were made by an AI: **Claude**, working in Claude Code. A human had the idea, decided what it should do, tried the first version at home and said what was wrong.
 
 - **What that covers:** everything in this repository. The Matic integration underneath is ProspectOre's own work.
-- **What you should know:** this public version has been tested mostly against a pretend robot, and on one real Matic: quick looks round four rooms, and several searches for one dog. The first found him. The second did not: the coffee table hid the couch, and nobody had [shown it the couch](#show-it-your-couch) yet. In the third the couch was in view and the dog was in a photo, but the AI missed him: only his back end showed above the couch. Since then it looks straight at the couch and zooms in when it sees no pet; that found him in the same photo about four times out of five. On a new drive, facing a sunny window, it did not find him: the dog was lost in the glare, and it took a hand for a pet. The alarm part has not been tried in a real house. Read the code, try it while you are at home, and [report what breaks](https://github.com/iamtr0n/auto-matic/issues).
+- **What you should know:** most tests ran on a pretend robot. On one real Matic, in one house, we also tried:
+  - **An alarm in the middle of a clean** (set off by us): it paused within two seconds, stood at the front door about 15 seconds after the alarm, and had looked at all four alarm spots after about a minute, each time facing the door or the stairs. After a second, longer round it drove back and went on cleaning: 16 photos, no spot missed.
+  - **Quick looks and driving by hand**, from the map and with the joystick.
+  - **Finding one dog**, several times. It found him, and it also missed him: behind a coffee table, with only his back end in view, and against a sunny window. [Show it the couch](#for-a-pet-show-it-the-couch) first.
+  - **Not tried yet on a real one:** the [checks by itself](#checks-by-itself) at night and while nobody is home. They make the same kind of round as a quick look.
+  - **Not tried at all:** a real intruder, another house, another robot. Read the code, try it while you are at home, and [report what breaks](https://github.com/iamtr0n/auto-matic/issues).
 
 ## Where it comes from
 
@@ -33,16 +43,48 @@ AutoMatic began as a private setup in one house. It was written again from nothi
 - **You have no indoor cameras, or do not want them.** The robot's camera is on its dock until you need it.
 - **You have cameras, but not everywhere.** The robot covers the rooms they do not.
 - **Where is the dog?** Or the cat. Your cameras are asked first, then the robot looks behind and beside the furniture. See [Find the pet](#find-the-pet-dogs-and-cats).
+- **You want to know that all is well.** At night, or while you are away, it makes a round [by itself](#checks-by-itself).
 - **You only want a quick check.** Did I leave the back door open? The **Quick look** button looks all round in every room.
 
 ## What happens
 
 1. **Something starts it**: your alarm, a door, an automation or a button.
-2. **Quick look.** One fast photo per area, starting where it happened, sent to your phone as one picture. You have the lay of the land.
-3. **Closer look.** It goes round again and looks all round in every room.
-4. **Every photo is checked**, if you choose an AI Task in Home Assistant. That can be a model in your own house. Without one, AutoMatic tells you what changed between two photos of the same place.
-5. **A person is seen**: you get one alert with their photo in it. If you turned it on and the house is armed away, the alarm sounds 30 seconds later, unless you press **False alarm**.
-6. **It goes home**, and the run is in the gallery: play it like a film, or mark it real or false.
+2. **If it is cleaning, it pauses.** The clean goes on when it is done.
+3. **Quick look.** It goes to your [alarm spots](#choose-your-alarm-spots) first, starting with the one where it happened, and then to the rooms that have none. One fast photo each, sent to your phone as one picture. You have the lay of the land.
+4. **Closer look.** It goes round again and looks all round in every room.
+5. **Every photo is checked**, if you choose an AI Task in Home Assistant. That can be a model in your own house. Without one, AutoMatic tells you what changed between two photos of the same place.
+6. **A person is seen**: you get one alert with their photo in it. If you turned it on and the house is armed away, the alarm sounds 30 seconds later, unless you press **False alarm**.
+7. **It goes home**, or back to its clean, and the run is in the gallery: play it like a film, or mark it real or false.
+
+## Choose your alarm spots
+
+**This is the most important thing you tell it.** Without spots the robot picks its own place in each room, and that can be under a table or with its back to the door.
+
+1. Open **AutoMatic** in the sidebar and choose **Add a spot**.
+2. **Press where the robot should stand**, 1 to 2 metres (3 to 6 feet) from the door with nothing in between, and **drag toward the door**.
+3. Name it like the sensor or its area, for example "Front door". Then that sensor sends the robot there first.
+4. Leave it on **In an alarm and on every round**, save it, and press **Try it** to see the photo.
+
+Start with the front door, then the other doors, the stairs and the hallway. In every round these spots come first, in the direction you chose; on the closer look the robot also turns to see the rest of the room. Change their order under **Configure > Rooms and order**.
+
+**How it gets there.** You only choose the place, not the way. The robot plans its own route on its map and uses its own cameras to go around furniture and whatever else it sees in its way. If it cannot reach a spot, it goes on with the next one and tells you which one it missed.
+
+Rather stand there than use the map? Drive the robot to the place and open **Configure > Alarm spots and other places**. When the robot makes a new map, set the spots again.
+
+## Checks by itself
+
+Under **Configure > Checks by itself** (also a page in the setup). Off until you choose it.
+
+- **At night**, at the time you set, while you sleep.
+- **While nobody is home**, every few hours, counted from when the last person left. If someone comes back, it stops and goes home.
+
+It goes to your alarm spots, then looks in the other rooms. You choose when you hear about it: **after every check**, or **only when something is off**: a person, a spot it could not reach, or a photo that was not checked.
+
+- It needs an AI Task to know whether something is off. Without one you get the photos every time and look yourself.
+- A person it sees is always reported at once, also when that is one of you getting a glass of water.
+- It does not start while the robot cleans or while an alarm is going on.
+- You can hear it drive. In a dark room its photos are black and white: on our robot, on a winter evening, doors and stairs were still clear to see.
+- **Motion sensors can notice the robot.** The built-in alarm does not count them while the robot is on a round; doors still count. Another alarm does not know that, so try it once while you are home.
 
 ## Map and controls
 
@@ -63,10 +105,10 @@ After the setup, **AutoMatic** is in your sidebar. No dashboard to build.
 Good to know:
 
 - **The live part is the map, the pictures are photos.** The robot sends no video and takes no photo while it moves.
-- **The joystick knows only what is on its map.** It slows down near walls and furniture and stops in front of them, and before no-go zones, stairs and the edge of the map. A bag, a pet or a chair that was moved a moment ago may not be there, and it does not look behind it. Tapping a room is the careful way: then the robot steers itself. Try the joystick first while you are in the room.
+- **With the joystick you are the driver.** Sent to a place, the robot finds its own way around things. The joystick knows only what is on its map. It slows down near walls and furniture and stops in front of them, and before no-go zones, stairs and the edge of the map. A bag, a pet or a chair that was moved a moment ago may not be there, and it does not look behind it. Tapping the map is the careful way: then the robot steers itself. Try the joystick first while you are in the room.
 - **From anywhere** you can open Home Assistant: phone, tablet or computer. On a slow connection what you see is a little behind, so tick **Drive slowly**.
 - Let go of the joystick, close the page or lose the connection, and it stops within about a second. A place you tapped it still drives to. Left alone, it drives home after ten minutes.
-- It does not drive by hand while it cleans or below 15% battery. An alarm always goes first and takes the robot over.
+- You cannot drive it by hand while it cleans or below 15% battery. An alarm always goes first and takes the robot over.
 - Only administrators can see the map and drive. Everyone else sees the buttons and photos of the watchdog.
 
 Want it on your own dashboard, or have an AI fit it in for you? See [The page, the card and your own dashboard](docs/DASHBOARD.md).
@@ -77,7 +119,7 @@ Press **Find pet** on the card, or run the action `auto_matic.find_pet`.
 
 1. **Your cameras first.** Under **Configure > Find the pet**, choose the animal sensors of your indoor cameras. Any make will do, as long as Home Assistant shows a sensor that turns on for an animal. If one sees your pet, you are told where and the robot stays on its dock.
 2. **Where it was last.** Otherwise the robot starts in the area where a camera saw it last.
-3. **More than one side.** It starts at the places your pet likes and looks straight at the couch or bed there, then all round everywhere else. **[Show it your couch](#show-it-your-couch) first**, or it can drive past a sleeping dog.
+3. **More than one side.** It starts at the places your pet likes and looks straight at the couch or bed there, then all round everywhere else. **[Show it your couch](#for-a-pet-show-it-the-couch) first**, or it can drive past a sleeping dog.
 4. **It stops when the pet is found**, by the robot or by a camera that sees it in the meantime. You get the photo. If not, you get the place where it was last seen.
 
 **What you need.** The robot takes photos; something has to recognise the animal in them. You do **not** need Frigate.
@@ -132,7 +174,7 @@ Other actions: `quick_look`, `patrol` (keeps going for the minutes you set), `fi
 | **Required** | A **Matic** robot vacuum, paired | The camera on wheels |
 | **Required** | [Home Assistant](https://www.home-assistant.io) **2026.10** or newer | Runs everything |
 | **Required** | [Matic (Unofficial)](https://github.com/ProspectOre/matic-home-assistant) by ProspectOre, **0.6** or newer. On 31 December 2026 that is still a beta: in HACS, turn on pre-releases for it | The connection to the robot. After pairing you do not need its pages: AutoMatic's own setup does the rest |
-| Recommended | [A place that looks at each couch and bed](#show-it-your-couch), taught once | From the middle of a room a coffee table can hide who is on the couch |
+| Recommended | [Your alarm spots](#choose-your-alarm-spots), set once on the map | It is where the robot looks first when something happens |
 | Recommended | The [Home Assistant app](https://companion.home-assistant.io) on your phone | Alerts with the photo |
 | Recommended | An [AI Task](https://www.home-assistant.io/integrations/ai_task/) that accepts pictures: cloud (Google Gemini, OpenAI) or your own (Ollama with a vision model) | Recognises people, dogs and cats |
 | Optional | Indoor cameras with person or animal sensors, any make | Extra alerts; where your pet was last seen |
@@ -165,33 +207,29 @@ After pairing, Home Assistant talks to the robot over your own network, not thro
 
 Button does not work? In HACS, open the three dots > **Custom repositories**, add `https://github.com/iamtr0n/auto-matic` as an **Integration** and download it. Without HACS: copy the folder `custom_components/auto_matic` into `custom_components` in your configuration folder.
 
-**3. Set it up.** Press the button and answer three short pages: robot, alarm, alerts. Your robot and its rooms are already filled in. Turn on **Let the robot drive around and take photos**: it is off until you say yes. Two more boxes are off as well and worth turning on: **Look all the way round in each room** and **Delete AutoMatic's own photos from the robot**. You never need to have used the robot's photos before. Not sure about the alarm? Choose **None, I start it myself**; you can change it later.
+**3. Set it up.** Press the button and answer four short pages: robot, alarm, checks by itself, alerts. Your robot and its rooms are already filled in. Turn on **Let the robot drive around and take photos**: it is off until you say yes. Two more boxes are off as well and worth turning on: **Look all the way round in each room** and **Delete AutoMatic's own photos from the robot**. You never need to have used the robot's photos before. Not sure about the alarm? Choose **None, I start it myself**; you can change it later.
 
 [![Set up AutoMatic](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=auto_matic)
 
-<img src="docs/images/setup.gif" width="300" alt="The whole setup: robot, alarm, alerts, ready">
+<img src="docs/images/setup.gif" width="300" alt="The whole setup: robot, alarm, checks by itself, alerts, ready">
 
 What you see, page by page:
 
-<img src="docs/images/setup.png" width="100%" alt="1 of 3: your robot and its rooms, filled in. 2 of 3: which alarm, if any. 3 of 3: phones and the AI. Then: ready, with what to do next">
+<img src="docs/images/setup.png" width="100%" alt="1 of 4: your robot and its rooms, filled in. 2 of 4: which alarm, if any. 3 of 4: checks at night or while nobody is home. 4 of 4: phones and the AI. Then: ready, with what to do next">
 
-**4. Show it where to look.** Open **AutoMatic** in the sidebar and choose **Add a spot**: your front door first, then other doors, the stairs and [the couch](#show-it-your-couch). Press **Try it** for each. The card for your own dashboard is under **Edit > Add card > AutoMatic**.
+**4. Choose your alarm spots.** Open **AutoMatic** in the sidebar and choose **Add a spot**: your front door first, then other doors and the stairs. Press **Try it** for each. [More about spots](#choose-your-alarm-spots). The card for your own dashboard is under **Edit > Add card > AutoMatic**.
 
 **5. Try it while you are at home.** Press **Quick look**, then run the action `auto_matic.test_alert`. Do this as an administrator. With **Look all the way round in each room** on, this first round takes longer, because it saves one photo spot per room, named like "AutoMatic Kitchen". An alarm cannot save spots, only use them; without them it takes one photo per room. For pets, open **Configure > Find the pet**, then press **Find pet**.
 
-### Show it your couch
+### For a pet: show it the couch
 
-**Do this before you count on it.** The robot looks from the floor, and from the middle of a room a coffee table can hide the seat. In our own living room that happened: sixteen photos, and none showed the seat of the big couch. AutoMatic cannot know where your couch is. You can show it, once:
+Only if you want it to find a dog or cat. The robot looks from the floor, and from the middle of a room a coffee table can hide the seat. In our own living room that happened: sixteen photos, and none showed the seat of the big couch.
 
-1. On the **AutoMatic** page choose **Add a spot** and press on the map where the robot should stand: **nothing between it and the seat**, about 1 to 2 metres (3 to 6 feet) away. Right in front it only sees the edge.
-2. **Drag from there toward the seat.** Not toward a bright window: against the sun a pet disappears in the photo, and no setting can bring it back.
-3. Name it, choose **Only to find a pet**, save it and press **Try it**. Can you see the seat? If not, drag the spot somewhere else.
+1. Choose **Add a spot** and press where nothing stands between the robot and the seat, about 1 to 2 metres (3 to 6 feet) away. Right in front it only sees the edge.
+2. **Drag toward the seat**, not toward a bright window: against the sun a pet disappears in the photo.
+3. Choose **Only to find a pet**, save it and press **Try it**. Can you see the seat? If not, move the spot.
 
-Two spots for one couch, left and right, see the most. Do the same for beds and big chairs.
-
-**For an alarm, show it the doors and the stairs.** Spots for **every round** come first in every round, in the direction you chose, and then the robot turns to see the rest of the room. Spots for your pet are never used in an alarm.
-
-Rather stand there than use the map? Drive the robot to the place and open **Configure > Teach it a place**. When the robot makes a new map, set the spots again.
+Two spots for one couch, left and right, see the most. Do the same for beds and big chairs. An alarm never goes to these spots.
 
 To remove it, delete the integration. The Matic integration stays as it was.
 
@@ -263,7 +301,7 @@ Good to know:
 - **Photos are off until you say yes.** The setup asks once and passes your yes to the privacy page of the Matic integration. Your other choices there, such as no-photo rooms, are not touched. Turn it off there and AutoMatic takes no more photos.
 - **Photos stay in Home Assistant**, in the folder `auto_matic`, behind your login. The robot itself holds only about ten photos and then silently takes no more, so with **Delete AutoMatic's own photos from the robot** on, AutoMatic deletes the ones it took as soon as Home Assistant has them. Those do not stay in the Matic app. It is on from the start and you can switch it off; photos you took yourself are left alone (only one you take in the Matic app in the same few seconds as a photo from the page could be mistaken for ours). If the robot is full of your own photos AutoMatic tells you. AutoMatic's copies in Home Assistant are deleted after 14 days or as you set. Until then they are also in your Home Assistant backups, and the folder stays when you remove the integration: delete it yourself. Three things can carry them further, and all are your choice: the notification to your phone (its picture link works without a login for one day, so do not forward it), an AI Task that runs in the cloud, and Frigate, which keeps its own copies.
 - **It is not an alarm company.** A robot can be stuck, empty, closed in or offline. A model can miss a person: in our own photos a small local one missed someone on a couch in front of a bright window about one time in five. So every "no" is asked twice and every room is seen from several sides, and it can still be wrong. AutoMatic never tells you the house is safe, only what it saw. Do not use it in place of smoke detectors, a certified alarm or emergency services.
-- **It cannot interrupt a clean.** The Matic integration refuses a photo trip while the robot is cleaning or paused. If something happens then, you get a message that the robot could not look. Plan cleaning for when you are at home. After every round the robot drives to its dock, and a new round or an alarm waits until it is there.
+- **During a clean** only an alarm, a trigger or **Start watchdog** interrupts it. The robot pauses, looks and goes on where it stopped; if that fails it goes to its dock and tells you. **Stop and go home** ends the clean too. A quick look, a patrol or a search for your pet waits until you stop the clean yourself. Below 15% battery it does not go. Otherwise the robot drives to its dock after every round, and a new one waits until it is there.
 - **One answer can start the countdown.** With an AI Task and the alarm turned on, a single photo judged "person" starts the 30 seconds. Leave the alarm part off until you have seen how often your model is wrong.
 - **It keeps its distance from trouble.** It does not start a trip while a smoke, gas or leak sensor you chose is on (one that starts during a trip is seen before the next trip), and it never follows anyone.
 - **Tell the people you live with.** A camera that drives around is something everyone in the house should know about.

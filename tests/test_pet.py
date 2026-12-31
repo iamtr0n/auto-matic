@@ -86,7 +86,7 @@ async def test_not_found_says_where_it_was_last(hass, robot, setup, finish):
     assert robot.trips[0][0] == {"room": "Living room"}
     text = rover.phones[0].data["message"]
     assert "No photo shows your pet" in text and "Last seen by a camera: Living room" in text
-    assert "couch" in text and "Teach it a place" in text
+    assert "couch" in text and "add a spot" in text
 
 
 async def test_no_couch_hint_when_a_place_was_taught(hass, robot, setup, finish):
@@ -94,7 +94,7 @@ async def test_no_couch_hint_when_a_place_was_taught(hass, robot, setup, finish)
     eyes(hass, robot)
     await hass.services.async_call("auto_matic", "find_pet", {}, blocking=True)
     await finish(rover)
-    assert "No photo shows your pet" in (text := rover.phones[0].data["message"]) and "Teach it a place" not in text
+    assert "No photo shows your pet" in (text := rover.phones[0].data["message"]) and "add a spot" not in text
 
 
 async def test_a_camera_that_sees_it_keeps_the_robot_home(hass, robot, setup):

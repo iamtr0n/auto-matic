@@ -28,6 +28,7 @@ from homeassistant.util import dt as dt_util
 
 from . import matic, rules, store
 from .alert import Alert
+from .clean import Clean, Ended
 from .const import (
     ALARM_BUILT_IN,
     ALARM_EXISTING,
@@ -37,12 +38,14 @@ from .const import (
     CONF_HAZARDS,
     CONF_KEEP_DAYS,
     CONF_PANEL,
+    CONF_PEOPLE,
     CONF_PET_SENSORS,
     CONF_PET_SPOTS,
     CONF_ROBOT,
     CONF_ROOM_SPOTS,
     CONF_ROOMS,
     CONF_SPOTS,
+    CONF_TELL,
     DEFAULTS,
     DOMAIN,
     DRIVE,
@@ -53,6 +56,7 @@ from .const import (
     MAX_PHOTOS,
     PHOTO_TAKEN,
     SIDES,
+    TELL_ODD,
     TRIP,
     TURNS,
 )
@@ -96,6 +100,8 @@ class Rover:
         self.config: dict[str, Any] = {**DEFAULTS, **entry.data, **entry.options}
         self.root = Path(hass.config.path(DOMAIN))
         self.alert = Alert(self)
+        self.clean = Clean(self)
+        self._given: dict[str, Any] | None = None  # a run that made way for another one, with the clean that waits
         self.state = "idle"
         self.run: dict[str, Any] | None = None
         self.panel: Any = None  # the built-in alarm, when that was chosen
@@ -115,6 +121,7 @@ class Rover:
     # ── looking around in a room: from a spot it saved there ──
     async def load(self) -> None:
         self.looks = await self._looks_file.async_load() or {}
+        await self.clean.load()
 
     def _known(self) -> dict[str, str]:
         return {room: spot for room, spot in self.looks.items() if room not in self._stale}
@@ -273,7 +280,7 @@ class Rover:
                         trip.cancel()
                         await asyncio.gather(trip, return_exceptions=True)
                         if self._pet.done():
-                            await self._quietly_home()
+                            await self.quietly_home()
             run["pet"] = self._pet.result() if self._pet.done() else None
         finally:
             self._pet = None
@@ -299,10 +306,11 @@ class Rover:
 
     @callback
     def start(self, kind: str, what: str, *, first: str | None = None, minutes: int = 0, sent: bool = False, by: Context | None = None) -> None:
-        """kind: protocol, quick, patrol, pet or try. sent: a trigger did this, not a person's button."""
+        """kind: protocol, quick, patrol, check, pet or try. sent: a trigger did this, not a person's button."""
         if self.running:
             if not (sent and self.run and not self.run["sent"]):  # an alarm goes before a round someone asked for
                 raise HomeAssistantError("The robot is already out")
+            self._given = self.run
             self._task.cancel()  # type: ignore[union-attr]
         self._by = by if by and by.user_id else None
         now = dt_util.now()
@@ -314,9 +322,12 @@ class Rover:
         }
         self._task = self.entry.async_create_background_task(self.hass, self._go(self.run, minutes, self._task), "auto_matic run")
 
-    async def stop(self) -> None:
-        """Ends the run. Return to dock also ends the official trip."""
+    async def stop(self, *, home: bool = False) -> None:
+        """Ends the run. A clean it interrupted goes on, unless someone wants the robot home. Return to dock also ends the official trip."""
         self.alert.quiet()
+        if home and self.clean.held:  # also without a run: after a restart it drives back to its clean by itself
+            await self.clean.drop()
+            await self.quietly_home()
         if not self.running:
             return
         self._task.cancel()  # type: ignore[union-attr]
@@ -325,7 +336,17 @@ class Rover:
     async def _home(self) -> None:
         await self.hass.services.async_call("vacuum", "return_to_base", {"entity_id": self.config[CONF_ROBOT]}, blocking=True)
 
-    def _hazard(self) -> str | None:
+    def out(self) -> bool:
+        """On a round, or on its way home from one."""
+        state = self.hass.states.get(self.config[CONF_ROBOT])
+        return self.running or (self._sent_out and state is not None and state.state in ("returning", "idle"))
+
+    def anyone_home(self) -> bool:
+        """A phone nobody can see counts as home."""
+        states = [self.hass.states.get(p) for p in self.config[CONF_PEOPLE]]
+        return any(s is None or s.state in ("home", "unknown", "unavailable") for s in states)
+
+    def hazard(self) -> str | None:
         return next((s.name for e in self.config[CONF_HAZARDS] if (s := self.hass.states.get(e)) and s.state == "on"), None)
 
     async def _go(self, run: dict[str, Any], minutes: int, before: asyncio.Task | None) -> None:
@@ -334,8 +355,10 @@ class Rover:
             if before and not before.done():
                 await asyncio.wait({before})
             await self.hass.data[DRIVE].let_go()  # whoever drives it by hand: this goes first
-            if hazard := self._hazard():
+            if hazard := self.hazard():
                 raise HomeAssistantError(f"It stays on its dock: {hazard}")
+            if run["kind"] == "protocol":  # something happened: the clean can wait. A round someone wants cannot interrupt it
+                await self.clean.hold()
             if run["kind"] == "try":  # one spot, the way an alarm would go there
                 self.publish("quick_look")
                 await self._trip(run, [{"viewpoint": run["first"]}], "quick")
@@ -359,8 +382,11 @@ class Rover:
             for photo in run["photos"]:
                 if photo["stop"] not in shown or (photo["person"] and not shown[photo["stop"]]["person"]):
                     shown[photo["stop"]] = photo
-            if await self.hass.async_add_executor_job(store.sheet, folder, list(shown.values())):
-                await self.alert.push(run["what"], f"Quick look. {rules.summary(run['photos'], len(run['missed']), None, looked=bool(self.config.get(CONF_AI)))}", self.url(run["id"], "full", "areas.jpg"), urgent=run["sent"])
+            areas, looked = await self.hass.async_add_executor_job(store.sheet, folder, list(shown.values())), bool(self.config.get(CONF_AI))
+            tell = areas if run["kind"] != "check" else self.config[CONF_TELL] != TELL_ODD or rules.odd(run["photos"], len(run["missed"]), looked=looked)
+            if tell:
+                text = f"Quick look. {rules.summary(run['photos'], len(run['missed']), None, looked=looked)}{' Its clean waits.' if self.clean.held else ''}"
+                await self.alert.push(run["what"], text, self.url(run["id"], "full", "areas.jpg") if areas else None, urgent=run["sent"])
             if run["kind"] == "protocol":
                 self.publish("closer_look")
                 await self._look_around(run, stops, TURNS if len(stops) * TURNS <= MAX_PHOTOS else SIDES, "closer")
@@ -370,7 +396,8 @@ class Rover:
                 await self._look_around(run, stops, SIDES, "patrol")
         except asyncio.CancelledError:
             state = "stopped"
-            await asyncio.shield(self._quietly_home())
+            if not self.clean.held:
+                await asyncio.shield(self.quietly_home())
             raise
         except HomeAssistantError as err:
             run["error"], state = matic.words(err), "failed"
@@ -381,8 +408,10 @@ class Rover:
             await self.alert.push(run["what"], "The robot could not finish: unexpected error, see the log.", urgent=run["sent"])
         finally:
             await asyncio.shield(self._finish(run, folder, state))
+            if self._given is not run:  # otherwise the next run has the clean, and lets it go on
+                await self.clean.go_back()
 
-    async def _quietly_home(self) -> None:
+    async def quietly_home(self) -> None:
         try:
             await self._home()
         except Exception as err:  # noqa: BLE001 - it docks by itself after ten minutes
@@ -401,7 +430,7 @@ class Rover:
         if run["kind"] == "pet" and not run["error"]:
             text = self._pet_text(run)
         self.hass.bus.async_fire(EVENT_FINISHED, {"id": run["id"], "state": state, "summary": text, "photos": len(run["photos"])})
-        if run["kind"] not in ("quick", "pet", "try") and state == "done":
+        if run["kind"] not in ("quick", "check", "pet", "try") and state == "done":
             await self.alert.push(run["what"], text, self.url(run["id"], "full", "areas.jpg") if run["photos"] else None)
 
     async def prune(self, _now=None) -> None:
@@ -418,17 +447,52 @@ class Rover:
             await asyncio.sleep(DOCK_POLL_S)
         self._sent_out = False
 
+    def _checking(self, run: dict[str, Any], phase: str) -> tuple[asyncio.Queue, asyncio.Task]:
+        """Photos put in the line are checked one by one while the robot drives on. None ends it."""
+        line: asyncio.Queue = asyncio.Queue()
+
+        async def look() -> None:
+            while (photo := await line.get()) is not None:
+                try:
+                    await self._photo(run, photo, phase)
+                except Exception as err:  # noqa: BLE001 - one bad photo must not end the trip
+                    _LOGGER.warning("Photo skipped: %r", err)
+
+        return line, self.hass.async_create_background_task(look(), "auto_matic photos")
+
+    async def _visits(self, run: dict[str, Any], stops: list[dict[str, Any]], phase: str) -> None:
+        """The same as a trip, while a clean waits."""
+        line, looking = self._checking(run, phase)
+        try:
+            for stop in stops:
+                if hazard := self.hazard():
+                    raise HomeAssistantError(f"It stopped looking: {hazard}")
+                try:
+                    async for photo in self.clean.look(stop):
+                        line.put_nowait(photo)
+                except Ended:
+                    raise
+                except (HomeAssistantError, vol.Invalid) as err:
+                    run["missed"].append({"stop": rules.name_of(stop), "why": matic.words(err)})
+            line.put_nowait(None)
+            await asyncio.gather(looking, return_exceptions=True)
+        finally:
+            looking.cancel()
+
     async def _trip(self, run: dict[str, Any], stops: list[dict[str, Any]], phase: str) -> None:
         await self._docked()
-        if hazard := self._hazard():
+        if hazard := self.hazard():
             raise HomeAssistantError(f"It stays on its dock: {hazard}")
-        robot, line = self.config[CONF_ROBOT], asyncio.Queue()
+        robot = self.config[CONF_ROBOT]
         photos: dict[str, int] = {}
         moved = dt_util.utcnow()
         if await matic.async_problem(self.hass):
             raise HomeAssistantError("The connection to the robot is missing. See Settings > Repairs.")
         if (state := self.hass.states.get(robot)) is None or state.state == "unavailable":
             raise HomeAssistantError("The robot is not connected. Is it on and on your Wi-Fi?")
+        if self.clean.held:
+            await self._visits(run, stops, phase)
+            return
 
         @callback
         def taken(event: Event) -> None:
@@ -441,13 +505,6 @@ class Rover:
                 self._free(event.data["photo_id"])
                 line.put_nowait(dict(event.data))
 
-        async def look() -> None:
-            while (photo := await line.get()) is not None:
-                try:
-                    await self._photo(run, photo, phase)
-                except Exception as err:  # noqa: BLE001 - one bad photo must not end the trip
-                    _LOGGER.warning("Photo skipped: %r", err)
-
         async def stuck() -> None:
             began = moved
             while True:
@@ -457,7 +514,8 @@ class Rover:
                     return
 
         rest: list[dict[str, Any]] = []
-        unsub, looking = self.hass.bus.async_listen(PHOTO_TAKEN, taken), self.hass.async_create_background_task(look(), "auto_matic photos")
+        line, looking = self._checking(run, phase)
+        unsub = self.hass.bus.async_listen(PHOTO_TAKEN, taken)
         try:
             self._sent_out = True
             driving, standing = asyncio.ensure_future(self._drive(stops)), asyncio.ensure_future(stuck())
@@ -472,7 +530,7 @@ class Rover:
                     _LOGGER.warning("No photo at %s after %s seconds, going on without it", where, STUCK_S)
                     driving.cancel()
                     await asyncio.gather(driving, return_exceptions=True)
-                    await self._quietly_home()  # it takes the next trip from its dock
+                    await self.quietly_home()  # it takes the next trip from its dock
             finally:
                 standing.cancel()
                 if not driving.done():
@@ -540,7 +598,7 @@ class Rover:
         if photo.get("pet"):
             self._found(f"{photo['stop']}, {dt_util.now():%H:%M}: {photo['note'] or 'your pet is in the photo'}")
         if photo["person"]:
-            await self.alert.person(photo["stop"], note=photo["note"], image=self.url(run["id"], "mid", photo["file"]), robot=True, sent=run["sent"])
+            await self.alert.person(photo["stop"], note=photo["note"], image=self.url(run["id"], "mid", photo["file"]), robot=True, sent=run["sent"] or run["kind"] == "check")
 
     async def _ask(self, run: dict[str, Any], photo: dict[str, Any]) -> None:
         """Your own AI Task, local or cloud. Without one the photo is simply kept."""

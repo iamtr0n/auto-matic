@@ -136,6 +136,19 @@ class Link:
     async def speed(self, linear: float, angular: float) -> None:
         await self.session.client._connection._async_send_channel_payload("user_command", speed_bytes(linear, angular))
 
+    async def visit(self, name: str) -> Any:
+        """Go to a saved photo spot and face its way. That integration keeps a paused clean meanwhile."""
+        from custom_components.matic_robot.robot_controls import RobotControls
+
+        floor = self.floor()
+        spot = next((s for s in self.entry.runtime_data.viewpoints.all if floor and s.mission_id == floor.mission_id and matic.key(s.name) == matic.key(name)), None)
+        if spot is None:
+            raise HomeAssistantError(f"{name} is not on this map")
+        if self.keep_out(spot.x, spot.y):
+            raise HomeAssistantError(f"{name} is in or next to a no-go zone or stairs")
+        await RobotControls(self.hass, self.entry, self.robot).async_go_to_viewpoint(spot)
+        return spot
+
     async def snap(self) -> None:
         """That integration refuses this in a no-photo room."""
         from custom_components.matic_robot.robot_controls import RobotControls

@@ -12,8 +12,8 @@ ROBOT = f'''<g id="bot"><ellipse cx="0" cy="3" rx="62" ry="6" fill="{INK}" opaci
 
 
 def page(name: str, step: int, style: str, body: str) -> None:
-    dots = "".join(f'<rect x="{366 + i * 26}" y="236" width="16" height="6" rx="3" fill="{TEAL if i < step else "#cfc8b9"}"/>' for i in range(3)) if step else ""
-    now = f'<rect class="now" x="{366 + (step - 1) * 26}" y="236" width="16" height="6" rx="3" fill="{ORANGE}"/>' if 1 <= step <= 3 else ""
+    dots = "".join(f'<rect x="{366 + i * 26}" y="236" width="16" height="6" rx="3" fill="{TEAL if i < step else "#cfc8b9"}"/>' for i in range(4)) if step else ""
+    now = f'<rect class="now" x="{366 + (step - 1) * 26}" y="236" width="16" height="6" rx="3" fill="{ORANGE}"/>' if 1 <= step <= 4 else ""
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 260"><style>
 *{{transform-box:fill-box;transform-origin:center}}
 .pop{{animation:pop .7s {EASE} both}}.in{{animation:in .9s {EASE} both}}.eye{{animation:blink 4.2s 2s infinite}}.now{{animation:grow .6s .2s {EASE} both;transform-origin:left}}
@@ -43,7 +43,14 @@ page("alarm", 2, ".door{transform-origin:left;animation:door 5s .7s infinite bot
      f'<g class="pop" style="animation-delay:.35s"><circle class="wave" cx="400" cy="72" r="44" fill="none" stroke="{ORANGE}" stroke-width="4"/><circle class="wave w2" cx="400" cy="72" r="44" fill="none" stroke="{ORANGE}" stroke-width="4"/><path d="M400 44c-15 0-23 11-23 25v13l-7 9h60l-7-9V69c0-14-8-25-23-25z" fill="{ORANGE}"/><circle cx="400" cy="97" r="6" fill="{ORANGE}"/></g>'
      f'<g class="pop"><rect x="92" y="150" width="28" height="56" rx="8" fill="{INK}"/><rect x="92" y="198" width="120" height="8" rx="4" fill="{INK}"/></g><g class="go"><g transform="translate(186 200)">{ROBOT}</g></g>')
 
-page("alerts", 3, ".snap{animation:snap 4.5s .7s infinite both}.note{animation:note 4.5s .7s infinite both}"
+NIGHT = "#22324a"
+page("checks", 3, ".moon{animation:pop .8s .3s cubic-bezier(.22,1,.36,1) both}.star{animation:star 3s infinite both}.go{animation:go 7s .8s infinite both}.beam{transform-box:view-box;transform-origin:286px 160px;animation:beam 7s .8s infinite both}"
+     "@keyframes star{50%{opacity:.25}}@keyframes go{0%,6%,94%,100%{transform:none}40%,60%{transform:translateX(230px)}}@keyframes beam{0%,6%,94%,100%{opacity:.35;transform:none}40%,60%{opacity:.6;transform:translateX(230px)}}",
+     f'<rect width="800" height="206" rx="24" fill="{NIGHT}"/><rect y="182" width="800" height="24" fill="{NIGHT}"/><path class="moon" d="M560 40a34 34 0 1 0 26 56 28 28 0 0 1-26-56z" fill="{SUN}"/>'
+     + "".join(f'<circle class="star" style="animation-delay:{i * 0.4}s" cx="{x}" cy="{y}" r="3" fill="{WHITE}"/>' for i, (x, y) in enumerate(((90, 48), (210, 30), (330, 62), (450, 34), (740, 58))))
+     + f'<g class="pop"><rect x="632" y="104" width="70" height="102" rx="5" fill="{TEAL}"/><circle cx="690" cy="158" r="4" fill="{SUN}"/></g><path class="beam" d="M286 160L392 116v88z" fill="{SUN}"/><g class="go"><g transform="translate(240 204)">{ROBOT}</g></g>')
+
+page("alerts", 4, ".snap{animation:snap 4.5s .7s infinite both}.note{animation:note 4.5s .7s infinite both}"
      "@keyframes snap{0%,6%{opacity:0;transform:translate(0,0) scale(.3)}16%{opacity:1;transform:translate(40px,-44px)}40%{opacity:1;transform:translate(268px,-36px) scale(.8)}46%,100%{opacity:0;transform:translate(300px,-30px) scale(.4)}}@keyframes note{0%,42%{opacity:0;transform:translateY(-16px) scale(.92)}52%,94%{opacity:1;transform:none}100%{opacity:0;transform:none}}",
      f'<g class="in"><g transform="translate(200 204)">{ROBOT}</g></g><g class="snap"><rect x="230" y="102" width="84" height="66" rx="8" fill="{WHITE}"/><rect x="237" y="109" width="70" height="44" rx="4" fill="#9fc6d6"/><path d="M237 153v-12l22-16 18 14 12-8 18 14v8z" fill="{TEAL}"/></g>'
      f'<g class="pop" style="animation-delay:.2s"><rect x="530" y="34" width="112" height="190" rx="20" fill="{INK}"/><rect x="537" y="41" width="98" height="176" rx="14" fill="#f8f4ea"/><rect x="570" y="47" width="32" height="7" rx="3.500" fill="{INK}"/></g>'
@@ -56,7 +63,7 @@ page("place", 0, ".pin{animation:pop .7s .9s cubic-bezier(.22,1,.36,1) both}.loo
 
 BITS = "".join(f'<rect class="bit" style="--x:{x}px;--y:{y}px;animation-delay:{0.75 + i * 0.03:.2f}s" x="394" y="120" width="12" height="12" rx="{6 if i % 2 else 3}" fill="{(ORANGE, SUN, TEAL)[i % 3]}"/>'
                for i, (x, y) in enumerate(((-230, -60), (-180, -92), (-120, -70), (-70, -98), (70, -98), (120, -66), (180, -92), (230, -56), (-260, 10), (260, 14))))
-page("ready", 4, ".tick{stroke-dasharray:90;animation:tick .6s .65s ease-out both}.bit{animation:bit 1.1s cubic-bezier(.16,1,.3,1) both;transform:translate(var(--x),var(--y))}.hop{animation:hop .7s .9s ease-in-out both}"
+page("ready", 5, ".tick{stroke-dasharray:90;animation:tick .6s .65s ease-out both}.bit{animation:bit 1.1s cubic-bezier(.16,1,.3,1) both;transform:translate(var(--x),var(--y))}.hop{animation:hop .7s .9s ease-in-out both}"
      "@keyframes tick{from{stroke-dashoffset:90}to{stroke-dashoffset:0}}@keyframes bit{from{opacity:0;transform:scale(.2)}}@keyframes hop{40%{transform:translateY(-16px)}}",
      f'{BITS}<g class="pop" style="animation-delay:.4s"><circle cx="400" cy="72" r="38" fill="{TEAL}"/><path class="tick" d="M382 73l13 13 24-27" fill="none" stroke="{WHITE}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g><g class="in"><g class="hop"><g transform="translate(400 204)">{ROBOT}</g></g></g>')
 

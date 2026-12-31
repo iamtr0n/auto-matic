@@ -48,14 +48,21 @@ CONF_OUTPUTS = "outputs"
 CONF_SIREN = "person_alarm"
 CONF_CODE = "code"
 CONF_KEEP_DAYS = "keep_days"
+CONF_CHECKS = "checks"
+CONF_NIGHT_AT = "night_at"
+CONF_EVERY_H = "away_every"
+CONF_TELL = "checks_tell"
 
 USE_ALWAYS, USE_PET = "always", "pet"
+CHECK_NIGHT, CHECK_AWAY = "night", "away"
+TELL_ODD, TELL_ALWAYS = "odd", "always"
 ALARM_NONE, ALARM_BUILT_IN, ALARM_EXISTING = "none", "built_in", "existing"
 
 DEFAULTS = {
     CONF_ROOM_SPOTS: False, CONF_CLEAR: True, CONF_SPOTS: [], CONF_ROOMS: [], CONF_HAZARDS: [], CONF_PHONES: [], CONF_PERSON_SENSORS: [], CONF_PET_SENSORS: [], CONF_PET_SPOTS: [],
     CONF_ALARM_MODE: ALARM_NONE, CONF_PEOPLE: [], CONF_AUTO_ARM: False, CONF_DOORS: [], CONF_MOTION: [],
     CONF_EXIT_S: 60, CONF_ENTRY_S: 30, CONF_OUTPUTS: [], CONF_SIREN: False, CONF_KEEP_DAYS: 14,
+    CONF_CHECKS: [], CONF_NIGHT_AT: "02:30:00", CONF_EVERY_H: 4, CONF_TELL: TELL_ODD,
 }
 
 MAX_PHOTOS = 12  # what the official trip accepts

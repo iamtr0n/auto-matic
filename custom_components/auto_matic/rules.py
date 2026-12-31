@@ -94,7 +94,7 @@ def pet_summary(found: str | None, last: str | None, photos: int, *, looked: boo
     if found:
         return found
     text = f"No photo shows your pet. {photos} photos." if looked else f"Look at the {photos} photos yourself: without an AI Task AutoMatic cannot recognise a pet."
-    hint = "" if taught else " It may not have seen the seat of your couch: show it under Configure > Teach it a place."
+    hint = "" if taught else " It may not have seen the seat of your couch: add a spot for it on the AutoMatic page."
     return f"{text} {last or 'No camera has seen it since Home Assistant started.'}{hint}"
 
 
@@ -121,6 +121,11 @@ def presence(alarm: str, anyone_home: bool, *, auto_armed: bool) -> str | None:
         return "arm" if alarm == "disarmed" else None
     # A ringing alarm is never silenced by a phone that reconnects.
     return "disarm" if auto_armed and alarm in ("arming", "armed_away", "pending") else None
+
+
+def odd(photos: list[dict], missed: int, *, looked: bool) -> bool:
+    """Whether a check is worth a message for someone who wants to hear only about that. Without an AI Task nobody looked yet, so always."""
+    return not looked or not photos or bool(missed) or any(p["person"] or p["moved"] or p.get("note") == NOT_CHECKED for p in photos)
 
 
 def summary(photos: list[dict], missed: int, error: str | None, *, looked: bool = True) -> str:

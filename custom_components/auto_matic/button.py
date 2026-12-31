@@ -17,7 +17,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddCon
 class Press(RoverEntity, ButtonEntity):
     async def async_press(self) -> None:
         if self.translation_key == "stop":
-            await self.rover.stop()
+            await self.rover.stop(home=True)
         elif self.translation_key == "find_pet":
             await self.rover.find_pet(self._context)
         elif self.translation_key == "start":

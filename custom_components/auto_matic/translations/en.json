@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "1 of 3: Your robot",
-        "description": "![A robot drives through a living room and looks around]({picture})\n\nThe robot drives to these rooms and looks around in each. They are filled in from its map. Remove the ones where it should not take photos.",
+        "title": "1 of 4: Your robot",
+        "description": "![A robot drives through a living room and looks around]({picture})\n\nThe robot drives to these rooms and looks around in each. They are filled in from its map. Remove the ones where it should not take photos.\n\nIt finds its own way: it knows its map, sees what stands in its way and drives around it. After the setup you choose the exact spots for an alarm, such as your doors and stairs.",
         "data": {
           "robot": "Robot",
           "rooms": "Rooms",
@@ -21,14 +21,14 @@
         }
       },
       "alarm": {
-        "title": "2 of 3: Alarm",
-        "description": "![A door opens and the robot goes to look]({picture})\n\nShould the robot go and look by itself when an alarm goes off? You can change this later.",
+        "title": "2 of 4: Alarm",
+        "description": "![A door opens and the robot goes to look]({picture})\n\nShould the robot go and look by itself when an alarm goes off? It goes to the spots you choose first. If it is cleaning, it pauses, looks, and goes on cleaning afterwards. You can change this later.",
         "data": {
           "alarm_mode": "Alarm"
         }
       },
       "built_in": {
-        "title": "2 of 3: The built-in alarm",
+        "title": "2 of 4: The built-in alarm",
         "description": "![A door opens and the robot goes to look]({picture})\n\nChoose what sets it off. Everything here is optional and can be changed later.",
         "data": {
           "doors": "Doors and windows",
@@ -47,14 +47,32 @@
         }
       },
       "panel": {
-        "title": "2 of 3: Your alarm",
+        "title": "2 of 4: Your alarm",
         "description": "![A door opens and the robot goes to look]({picture})\n\nThe robot goes when this alarm goes off. AutoMatic never arms or disarms it by itself.",
         "data": {
           "panel": "Your existing alarm"
         }
       },
+      "checks": {
+        "title": "3 of 4: Checks by itself",
+        "description": "![The robot looks around at night]({picture})\n\nJust to see that all is well: at night while you sleep, and now and then while nobody is home. Off until you choose it.\n\n**Motion sensors** can notice the robot. The built-in alarm does not count them while the robot is on a round. If another alarm of yours has indoor motion sensors, try this once while you are at home, or choose only times when they are off.",
+        "data": {
+          "checks": "Look around by itself",
+          "night_at": "At night, at",
+          "away_every": "While nobody is home, every",
+          "people": "People",
+          "checks_tell": "When should it tell you?"
+        },
+        "data_description": {
+          "checks": "It leaves its dock, looks at your alarm spots and your rooms, and goes home. Not while it cleans or while an alarm is going on.",
+          "night_at": "A time when you are asleep. You may hear it drive. In the dark its photos are black and white.",
+          "away_every": "Counted from when the last person left.",
+          "people": "Needed to know that nobody is home. Someone whose phone is unknown counts as home.",
+          "checks_tell": "A person it sees is always reported at once, also when that is one of you getting a glass of water. Something is off means: a person, a spot it could not reach, or a photo that was not checked. Without an AI Task nobody looks at the photos but you, so then you always get them."
+        }
+      },
       "alerts": {
-        "title": "3 of 3: Alerts",
+        "title": "4 of 4: Alerts",
         "data": {
           "phones": "Phones",
           "ai_task": "AI Task that looks at each photo",
@@ -85,7 +103,7 @@
       "single_instance_allowed": "Already set up."
     },
     "create_entry": {
-      "next": "![The robot is ready]({picture})\n\n**Ready.** What to do now:\n\n1. **Show it where to look.** Open **AutoMatic** in the sidebar, choose **Add a spot** and press on the map: front door, other doors, stairs. Then press **Try it**. Reload the browser if you do not see it.\n2. While you are at home, press **Quick look**. It looks around in every room. The first time takes longer: it saves its spots, if you allowed that. Do this as an administrator, before you count on it in an alarm.\n3. **Show it your couch.** From the middle of a room a coffee table can hide the seat. Add a spot that looks at each couch, bed or big chair.\n4. Do you have a dog or cat? Open **Configure > Find the pet**."
+      "next": "![The robot is ready]({picture})\n\n**Ready.** What to do now:\n\n1. **Choose your alarm spots.** This matters most: it is where the robot goes when something happens. Open **AutoMatic** in the sidebar, choose **Add a spot**, press where it should stand and drag toward the front door. Do the same for other doors and the stairs. Reload the browser if you do not see it.\n2. **Press Try it** at each spot. The robot finds its own way, around furniture, and shows you the photo.\n3. While you are at home, press **Quick look**. It goes to your spots and then looks around in every room. The first time takes longer: it saves its places, if you allowed that. Do this as an administrator, before you count on it in an alarm.\n4. Do you have a dog or cat? Then add a spot for the couch too, and open **Configure > Find the pet**."
     }
   },
   "options": {
@@ -93,20 +111,21 @@
       "init": {
         "title": "AutoMatic",
         "menu_options": {
-          "robot": "Rooms and places",
-          "place": "Teach it a place",
+          "place": "Alarm spots and other places",
           "alarm": "Alarm",
+          "checks": "Checks by itself",
+          "robot": "Rooms and order",
           "alerts": "Alerts and photos",
           "pet": "Find the pet"
         }
       },
       "robot": {
-        "title": "Rooms and places",
-        "description": "**Room:** the robot picks where to stand and looks around there.\n\n**Place:** a spot you chose. The robot goes exactly there and looks around. Add one with **Teach it a place** for each couch and bed, and for corners it cannot see from where it stands.",
+        "title": "Rooms and order",
+        "description": "**Spots come first.** In an alarm the robot goes to the spots you chose, in this order, and starts with the one that belongs to the sensor that went off. Then it looks in the rooms that have no spot.\n\n**Room:** the robot picks where to stand. **Spot:** it goes exactly there and looks the way you chose. Add one on the **AutoMatic** page: front door, other doors, stairs.",
         "data": {
           "robot": "Robot",
           "rooms": "Rooms",
-          "spots": "Places",
+          "spots": "Spots for an alarm and every round",
           "hazards": "Stay on the dock while one of these is on",
           "photos": "Let the robot drive around and take photos",
           "room_spots": "Look all the way round in each room",
@@ -114,7 +133,7 @@
         },
         "data_description": {
           "rooms": "Remove the ones where it should not take photos.",
-          "spots": "Visited in this order. Photo spots you saved earlier are listed too; AutoMatic uses only the ones you choose.",
+          "spots": "Put the most important one first. A sensor starts at the spot with its name or its area: \"Front door\" for a front door sensor. Photo spots you saved earlier are listed too; AutoMatic uses only the ones you choose.",
           "hazards": "Smoke, gas, carbon monoxide or water leak sensors.",
           "photos": "Needed for everything AutoMatic does. Off until you say yes. Photos only, never video. They stay in your Home Assistant unless you choose a cloud AI later. In the Matic app, **Share robot debugging data** can stay off: AutoMatic does not need it.",
           "room_spots": "Without this the robot takes one photo per room and can miss people. With it, the first time an administrator presses **Quick look**, AutoMatic saves one photo spot per room in the Matic integration, named like \"AutoMatic Kitchen\". From then on it turns around there, also when an alarm sends it.",
@@ -122,14 +141,14 @@
         }
       },
       "place": {
-        "title": "Teach it a place",
-        "description": "![The robot stands at a place and looks around]({picture})\n\n**Start with the couch.** The robot looks from the floor, and from the middle of a room a coffee table can hide the seat. Do the same for beds, big chairs and corners the photos miss.\n\n1. Choose a spot with **nothing between the robot and the seat**, about 1 to 2 metres (3 to 6 feet) away. Right in front it only sees the edge. **Not facing a bright window:** against the sun a pet disappears in the photo. Have the window beside or behind the robot.\n2. Drive the robot there on the **AutoMatic** page in the sidebar, or with the joystick in the Matic app. Wait until it stands still. On that page you can also set the spot on the map, without driving.\n3. **Turn it until it faces the seat.** Roughly is enough.\n4. Come back here, give the place a name, choose **Only when it looks for my pet** and press **Submit**.\n5. Press **Find the pet** and check the photos: can you see the seat? If not, teach it another spot.\n\nFor your pet the robot looks only the way it faces now, plus a bit to the left and a bit to the right. An alarm or patrol never uses these places. A place for **every time** is for finding people: there it turns all the way round. Two places for one couch, left and right, see the most.",
+        "title": "Add a spot",
+        "description": "![The robot stands at a place and looks around]({picture})\n\n**Start with what matters in an alarm: the front door, other doors, the stairs.** The easiest way is the **AutoMatic** page in the sidebar: choose **Add a spot**, press on the map where it should stand and drag toward the door. You do not need this page then.\n\nTo save the place where the robot stands now:\n\n1. Drive it there on the **AutoMatic** page. Stand back 1 to 2 metres (3 to 6 feet) with **nothing between the robot and the door**, and not under a table.\n2. **Turn it until it faces the door or the stairs**, not a bright window.\n3. Come back here, give the spot a name, choose **In an alarm and on every round** and press **Submit**.\n\nIn an alarm it looks your way first and then turns to see the rest of the room. It drives there by itself, around whatever stands in the way.\n\n**For a dog or cat** choose **Only when it looks for my pet** and face the seat of the couch or the bed. An alarm never goes there.",
         "data": {
-          "name": "Name of the place",
+          "name": "Name of the spot",
           "use": "When should it go there?"
         },
         "data_description": {
-          "name": "For example \"Couch left\" or \"Back door\". Not the name of a room."
+          "name": "For example \"Front door\" or \"Stairs\". Use the name of the sensor or its area, and that sensor sends the robot there first. Not the name of a room."
         }
       },
       "alarm": {
@@ -154,6 +173,24 @@
           "code": "Leave empty for no code. It is stored in Home Assistant."
         }
       },
+      "checks": {
+        "title": "Checks by itself",
+        "description": "Just to see that all is well: at night while you sleep, and now and then while nobody is home. Off until you choose it.\n\n**Motion sensors** can notice the robot. The built-in alarm does not count them while the robot is on a round. If another alarm of yours has indoor motion sensors, try this once while you are at home, or choose only times when they are off.",
+        "data": {
+          "checks": "Look around by itself",
+          "night_at": "At night, at",
+          "away_every": "While nobody is home, every",
+          "people": "People",
+          "checks_tell": "When should it tell you?"
+        },
+        "data_description": {
+          "checks": "It leaves its dock, looks at your alarm spots and your rooms, and goes home. Not while it cleans or while an alarm is going on.",
+          "night_at": "A time when you are asleep. You may hear it drive. In the dark its photos are black and white.",
+          "away_every": "Counted from when the last person left.",
+          "people": "Needed to know that nobody is home. Someone whose phone is unknown counts as home.",
+          "checks_tell": "A person it sees is always reported at once, also when that is one of you getting a glass of water. Something is off means: a person, a spot it could not reach, or a photo that was not checked. Without an AI Task nobody looks at the photos but you, so then you always get them."
+        }
+      },
       "alerts": {
         "title": "Alerts",
         "data": {
@@ -172,7 +209,7 @@
       },
       "pet": {
         "title": "Find the pet (dogs and cats)",
-        "description": "You do not need Frigate. Choose an **AI Task** to recognise your dog or cat; without one the robot takes the photos and you look. Cameras are optional: they are asked first, and the robot starts where one of them saw your pet last.\n\n**Does your pet sleep on the couch?** Teach the robot a place that looks at the seat, or it can drive past without seeing it: **Configure > Teach it a place**.",
+        "description": "You do not need Frigate. Choose an **AI Task** to recognise your dog or cat; without one the robot takes the photos and you look. Cameras are optional: they are asked first, and the robot starts where one of them saw your pet last.\n\n**Does your pet sleep on the couch?** Add a spot that looks at the seat, or the robot can drive past without seeing it: **AutoMatic** in the sidebar > **Add a spot** > **Only to find a pet**.",
         "data": {
           "ai_task": "AI Task that looks at each photo",
           "pet_spots": "Places your pet likes",
@@ -180,7 +217,7 @@
         },
         "data_description": {
           "ai_task": "The same one as under Alerts and photos. Its provider may be in the cloud: choose a local one to keep photos at home.",
-          "pet_spots": "Looked at first. Add them with **Teach it a place**: one that sees the seat of the couch, one near the bed. Two for one couch, left and right, see more than one: a pet in front of a bright window is hard to see from the front.",
+          "pet_spots": "Looked at first. Add them on the **AutoMatic** page: one that sees the seat of the couch, one near the bed. Two for one couch, left and right, see more than one: a pet in front of a bright window is hard to see from the front.",
           "pet_sensors": "From any camera system, for example \"Animal detected\" or \"Dog occupancy\". Give each camera an area: that is the place you are told. Do not choose outside cameras."
         }
       }
@@ -204,8 +241,20 @@
     },
     "use": {
       "options": {
-        "always": "Every time it looks around, also in an alarm",
-        "pet": "Only when it looks for my pet (face the couch or bed first)"
+        "always": "In an alarm and on every round",
+        "pet": "Only when it looks for my pet"
+      }
+    },
+    "checks": {
+      "options": {
+        "night": "At night, while you sleep",
+        "away": "While nobody is home"
+      }
+    },
+    "checks_tell": {
+      "options": {
+        "odd": "Only when something is off",
+        "always": "After every check"
       }
     }
   },

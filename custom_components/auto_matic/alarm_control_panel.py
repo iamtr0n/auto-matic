@@ -170,7 +170,7 @@ class Panel(RoverEntity, AlarmControlPanelEntity, RestoreEntity):
         self.rover.alert.quiet()
         await self._outputs(False)
         if self.rover.running and self.rover.run["sent"]:
-            await self.rover.stop()
+            self.rover.entry.async_create_task(self.hass, self.rover.stop())  # it may first drive back to its clean
 
     async def _ring(self, what: str, first: str | None) -> None:
         if self._attr_alarm_state == State.TRIGGERED:
@@ -241,6 +241,8 @@ class Panel(RoverEntity, AlarmControlPanelEntity, RestoreEntity):
             return
         if self._attr_alarm_state not in ARMED or (self._attr_alarm_state == State.ARMED_HOME and not door):
             return
+        if not door and self.rover.out():  # that is the robot itself on its round. Doors still count, and it looks for people anyway
+            return
         what, first = f"{new.name} {'opened' if door else 'noticed something'}", self.rover.area_of(new.entity_id)
         if wait := self.rover.config[CONF_ENTRY_S]:
             self._set(State.PENDING)
@@ -257,9 +259,8 @@ class Panel(RoverEntity, AlarmControlPanelEntity, RestoreEntity):
         self._timer = async_call_later(self.hass, wait, ring)
 
     def _anyone_home(self) -> bool:
-        """A phone nobody can see counts as home: it must not arm the house around someone."""
-        states = [self.hass.states.get(p) for p in self.rover.config[CONF_PEOPLE]]
-        return any(s is None or s.state in ("home", "unknown", "unavailable") for s in states)
+        """It must not arm the house around someone."""
+        return self.rover.anyone_home()
 
     def _someone_home(self) -> bool:
         return any((s := self.hass.states.get(p)) and s.state == "home" for p in self.rover.config[CONF_PEOPLE])

@@ -34,7 +34,7 @@ AHEAD_M = (0.3, 0.65)  # where to look for the edge of the map; the second one b
 BODY_M, HALF_M = 0.17, 0.15  # from its middle to its front, and half its width
 SLOW_M, STOP_M, NEARLY = 0.45, 0.07, 0.4  # free space to a wall or furniture: drive at this part of the speed from here, and no further from there
 BLIND_M = 1.0  # leaving its dock the position stands still for some seconds. Until it moves, count what was driven, and no further than this
-ARRIVE_S = 90
+ARRIVE_S, ARRIVE_EVERY_S, THERE_M = 90, 0.5, 0.4
 PHOTO_S, AGAIN_S, GAP_S = 16, 7, 10.5  # longest wait for a photo, when to ask once more, and how long the robot ignores a new request
 STILL_S, LOST_S = 0.5, 3  # it takes no photo while it moves
 STOPS = 8  # photos in one view all around. Each sees more than 120 degrees, so one missed photo leaves no hole
@@ -277,7 +277,7 @@ class Drive:
         await self.let_go()
         self.away, self._home_at = False, monotonic()
         if self.rover.running:
-            await self.rover.stop()
+            await self.rover.stop(home=True)
         else:
             await self.hass.services.async_call("vacuum", "return_to_base", {"entity_id": self.config[CONF_ROBOT]}, blocking=True)
 
@@ -286,12 +286,12 @@ class Drive:
         driving = self.state == "driving" and not self.held()
         await self.let_go()
         if driving and (pose := self.link.pose()):
-            await self._send(pose.x, pose.y, who)
+            await self.send(pose.x, pose.y, who)
         if self.away:
             self._used()
 
     # ── a tap on the map ──
-    async def _send(self, x: float, y: float, who: Context) -> None:
+    async def send(self, x: float, y: float, who: Context | None = None) -> None:
         room, key = self.link.room_at(x, y), self.link.map_key()
         if room is None:
             raise HomeAssistantError("That is outside the rooms it knows")
@@ -304,23 +304,30 @@ class Drive:
         await self._end(self._job, self._stick)
         self._may_drive()
         self.away = True
-        await self._send(x, y, who)
+        await self.send(x, y, who)
 
         async def job() -> None:
-            began, moved, still, last = monotonic(), False, 0, self.link.pose()
-            while monotonic() - began < ARRIVE_S:
-                await asyncio.sleep(0.5)
-                now = self.link.pose()
-                moving = self._moved(last, now)
-                last, moved, still = now, moved or moving, 0 if moving else still + 1
-                if still >= (3 if moved else 12):
-                    if not self.follow and self._photos_on():
-                        self.state = "photo"
-                        await self.photo()
-                    return
-            raise HomeAssistantError("It did not get there")
+            await self.arrive()
+            if not self.follow and self._photos_on():
+                self.state = "photo"
+                await self.photo()
 
         await self._start(job, "driving")
+
+    async def arrive(self, at: tuple[float, float] | None = None) -> None:
+        """Wait until it stands still. at: where it has to be then; standing still elsewhere is only waiting for somebody to pass."""
+        began, moved, still, last = monotonic(), False, 0, self.link.pose()
+        while monotonic() - began < ARRIVE_S:
+            await asyncio.sleep(ARRIVE_EVERY_S)
+            now = self.link.pose()
+            moving = self._moved(last, now)
+            last, moved, still = now, moved or moving, 0 if moving else still + 1
+            there = at is None or (now is not None and math.hypot(now.x - at[0], now.y - at[1]) < THERE_M)
+            if still >= (3 if moved and there else 12 if there else 30):
+                if there:
+                    return
+                break
+        raise HomeAssistantError("It did not get there")
 
     # ── the joystick ──
     def held(self) -> bool:
@@ -498,7 +505,7 @@ class Drive:
         for stop in range(STOPS):
             self._still_looking()
             if stop:
-                await self._face(first + stop * math.tau / STOPS)
+                await self.face(first + stop * math.tau / STOPS, self._still_looking)
             self._used()
             before = (link.photo() or {}).get("id")
             try:
@@ -520,7 +527,7 @@ class Drive:
         if not self.screens or self.link.doing() in ("returning", "docked"):
             raise HomeAssistantError("Stopped looking around")
 
-    async def _face(self, heading: float) -> None:
+    async def face(self, heading: float, check: Callable[[], None]) -> None:
         """Turn on the spot. The position is about half a second old, so go slowly, let it settle and look again."""
         link = self.link
 
@@ -531,7 +538,7 @@ class Drive:
             seen, seen_at = link.pose().heading, monotonic()
             try:
                 while abs(off()) > NEAR:
-                    self._still_looking()
+                    check()
                     if turned(link.pose().heading, seen) > 0.03:
                         seen, seen_at = link.pose().heading, monotonic()
                     elif monotonic() - seen_at > STUCK_S:

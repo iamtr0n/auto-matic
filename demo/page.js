@@ -13,7 +13,7 @@ let broken;
   const tokens = await api('POST', '/auth/token', null, { grant_type: 'authorization_code', code: auth_code, client_id: id }); token = tokens.access_token;
   await api('POST', '/api/onboarding/core_config', {}); await api('POST', '/api/onboarding/analytics', {}); await api('POST', '/api/onboarding/integration', { client_id: id, redirect_uri: id });
   await api('POST', '/api/config/config_entries/flow', { handler: 'matic_robot' }); await wait(500); let flow = await api('POST', '/api/config/config_entries/flow', { handler: 'auto_matic' });
-  for (const page of [{ robot: 'vacuum.demo_robot', photos: true, rooms: ['Living room', 'Office'] }, { alarm_mode: 'none' }, { ai_task: 'ai_task.demo_eyes' }]) flow = await api('POST', '/api/config/config_entries/flow/' + flow.flow_id, page);
+  for (const page of [{ robot: 'vacuum.demo_robot', photos: true, rooms: ['Living room', 'Office'] }, { alarm_mode: 'none' }, { checks_tell: 'odd' }, { ai_task: 'ai_task.demo_eyes' }]) flow = await api('POST', '/api/config/config_entries/flow/' + flow.flow_id, page);
   assert.equal(flow.type, 'create_entry');
 
   const b = await pw.chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--use-angle=metal', '--enable-gpu'] }), problems = [];

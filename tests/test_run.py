@@ -526,6 +526,7 @@ async def test_the_next_trip_waits_until_the_robot_is_docked(hass, robot, setup,
     rover.start("quick", "Quick look", by=Context(user_id=hass_admin_user.id))
     await finish(rover)
     assert rover.state == "done" and len(rover.run["photos"]) == 8 and robot.refused == 0
+    robot.drive_s = 1  # so that it is still on its way at the last step, also on a slow computer
     await rover.find_pet()  # pressed while it still drives home
     await finish(rover)
     assert rover.state == "done" and robot.refused == 0

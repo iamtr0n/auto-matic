@@ -75,6 +75,11 @@ QUESTION = (
     "Look at every couch, chair, doorway and dark corner. Not a person: pets, statues, toys, pictures, people on a TV, reflections, coats, empty shoes. "
     "note: at most 12 words about what you see."
 )
+SURE = (  # neutral on purpose: a version that warned about couches and shadows also dismissed a real leg
+    "Photo from a robot vacuum on the floor of a home. A white curved edge at the bottom is the robot itself: ignore it. "
+    "person: is any part of a real human in it (legs, feet, hand, arm, head, back or a silhouette, also cut off at the edge)? Dogs, statues, pictures, clothes and furniture do not count. "
+    "note: at most 12 words about the human, or about what is there instead."
+)
 STRUCTURE = {
     "person": {"description": "A real person is visible", "required": True, "selector": {"boolean": {}}},
     "note": {"description": "What stands out", "required": True, "selector": {"text": {}}},
@@ -616,12 +621,21 @@ class Rover:
                 await self._ask_once(run, photo, entity, f"media-source://{DOMAIN}/{run['id']}/zoom/{photo['file']}", PET_CLOSER, pet=True)
             elif not pet and not photo["person"]:
                 await self._ask_once(run, photo, entity, f"media-source://{DOMAIN}/{run['id']}/{photo['file']}", QUESTION, pet=False)
+            if photo["person"] and run["kind"] == "check" and not run["sent"] and self.alarm_state() not in ("triggered", "pending"):
+                await self._make_sure(run, photo, entity)
         except Exception as err:  # noqa: BLE001 - the photos go on without it
             if not photo["note"]:
                 photo["note"] = rules.NOT_CHECKED
             if isinstance(err, TimeoutError):
                 run["ai_timeouts"] = run.get("ai_timeouts", 0) + 1
             _LOGGER.warning("AI Task could not look at a photo: %r", err)
+
+    async def _make_sure(self, run: dict[str, Any], photo: dict[str, Any], entity: str) -> None:
+        """On a check nothing happened first, so one yes is not enough to wake someone. Only a clear second no takes it back: without an answer it stays a person."""
+        again = {**photo, "person": False, "note": ""}
+        await self._ask_once(run, again, entity, f"media-source://{DOMAIN}/{run['id']}/{photo['file']}", SURE, pet=False)
+        if not again["person"] and not run["sent"]:  # an alarm in the meantime: the first yes counts
+            photo |= {"person": False, "note": f"Probably nobody: {again['note'] or photo['note']}"[:120]}
 
     async def _ask_once(self, run: dict[str, Any], photo: dict[str, Any], entity: str, picture: str, question: str, *, pet: bool) -> None:
         async with asyncio.timeout(AI_S):

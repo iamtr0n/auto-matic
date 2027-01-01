@@ -2,10 +2,12 @@ from datetime import timedelta
 
 import pytest
 from homeassistant.core import SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.auto_matic import rules
+from custom_components.auto_matic.rover import SURE
 
 from .conftest import ROBOT
 
@@ -40,6 +42,36 @@ async def test_a_person_at_night_is_always_reported(hass, robot, setup, finish, 
     at_night(hass)
     await finish(rover)
     assert [c.data["title"] for c in rover.phones] == ["Person seen", "Night check"]
+
+
+@pytest.mark.parametrize(
+    ("answers", "sent", "told"),
+    [
+        ([True, False], False, []),  # the couch in the dark
+        ([False, True, False], False, []),
+        ([True, True], False, ["Person seen", "Night check"]),
+        ([True, None], False, ["Person seen", "Night check"]),  # no second answer: better told for nothing
+        ([True], True, ["Person seen", "Night check"]),  # an alarm went off meanwhile: one yes is enough
+    ],
+)
+async def test_on_a_check_a_person_has_to_be_seen_twice(hass, robot, setup, finish, answers, sent, told):
+    rover, left, asked = await setup(checks=["night"], ai_task="ai_task.eyes", spots=["Hall"], rooms=[]), iter(answers), []
+
+    async def look(call):
+        asked.append(call.data["instructions"])
+        if sent:
+            rover.run["sent"] = True
+        if (said := next(left, False)) is None:
+            raise HomeAssistantError("asleep")
+        return {"data": {"person": said, "note": "Couch"}}
+
+    hass.services.async_register("ai_task", "generate_data", look, supports_response=SupportsResponse.ONLY)
+    at_night(hass)
+    await finish(rover)
+    assert [c.data["title"] for c in rover.phones] == told
+    first = rover.run["photos"][0]
+    assert first["person"] == bool(told) and first["note"].startswith("Probably nobody: Couch") == (not told)
+    assert sum(q == SURE for q in asked) == (not sent)
 
 
 async def test_it_can_also_tell_every_time(hass, robot, setup, finish, eyes):

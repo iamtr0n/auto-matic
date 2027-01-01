@@ -167,10 +167,8 @@ class Panel(RoverEntity, AlarmControlPanelEntity, RestoreEntity):
     async def _disarm(self) -> None:
         self._auto = False
         self._set(State.DISARMED)
-        self.rover.alert.quiet()
+        self.rover.disarmed()
         await self._outputs(False)
-        if self.rover.running and self.rover.run["sent"]:
-            self.rover.entry.async_create_task(self.hass, self.rover.stop())  # it may first drive back to its clean
 
     async def _ring(self, what: str, first: str | None) -> None:
         if self._attr_alarm_state == State.TRIGGERED:

@@ -26,7 +26,7 @@ from homeassistant.loader import async_get_integration
 
 from . import matic
 from .checks import Checks
-from .const import ALARM_EXISTING, CONF_ALARM_MODE, CONF_PANEL, CONF_PERSON_SENSORS, CONF_PET_SENSORS, DOMAIN, DRIVE, MATIC_IN_HACS, PLATFORMS
+from .const import ALARM_EXISTING, CONF_ALARM_MODE, CONF_PANEL, CONF_PEOPLE, CONF_PERSON_SENSORS, CONF_PET_SENSORS, DOMAIN, DRIVE, MATIC_IN_HACS, PLATFORMS
 from .drive import Drive
 from .http import PhotoView, allowed, drive_commands, ws_runs
 from .rover import Rover
@@ -122,7 +122,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> boo
 
     @callback
     def alarm(event: Event[EventStateChangedData]) -> None:
-        """Your existing alarm: goes when it goes off, comes back when someone disarms it."""
+        """Your existing alarm: goes when it goes off, and hears about it when someone disarms it."""
         old, new = event.data["old_state"], event.data["new_state"]
         if not old or not new or old.state == new.state:
             return
@@ -132,9 +132,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> boo
             except HomeAssistantError:
                 pass  # already out
         elif new.state == "disarmed":
-            rover.alert.quiet()
-            if rover.running and rover.run and rover.run["sent"]:
-                entry.async_create_task(hass, rover.stop())
+            rover.disarmed()
 
     @callback
     def person(event: Event[EventStateChangedData]) -> None:
@@ -167,6 +165,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoverConfigEntry) -> boo
     entry.async_on_unload(async_track_time_interval(hass, rover.prune, timedelta(days=1)))
     if rover.config[CONF_ALARM_MODE] == ALARM_EXISTING and rover.config.get(CONF_PANEL):
         entry.async_on_unload(async_track_state_change_event(hass, rover.config[CONF_PANEL], alarm))
+    if rover.config[CONF_PEOPLE]:
+        entry.async_on_unload(async_track_state_change_event(hass, rover.config[CONF_PEOPLE], rover.came_home))
     if rover.config[CONF_PERSON_SENSORS]:
         entry.async_on_unload(async_track_state_change_event(hass, rover.config[CONF_PERSON_SENSORS], person))
     if rover.config[CONF_PET_SENSORS]:

@@ -119,6 +119,7 @@ class Rover:
         self._spent: set[str] = set()  # photos of its own trips that are still on the robot
         self._freeing: asyncio.Task | None = None
         self._sent_out = False  # its last trip may not be back on the dock yet
+        self._alone: dict[str, Any] | None = None  # the run that goes on after a disarm, because nobody is home
         self._pet: asyncio.Future[str] | None = None  # set while the robot looks for the pet
         self._task: asyncio.Task | None = None
         self._listeners: set[Callable[[], None]] = set()
@@ -337,6 +338,24 @@ class Rover:
             return
         self._task.cancel()  # type: ignore[union-attr]
         await asyncio.gather(self._task, return_exceptions=True)  # type: ignore[arg-type]
+
+    @callback
+    def disarmed(self) -> None:
+        """Someone is home: they can look for themselves, so it comes back. Nobody is: it finishes its round."""
+        self.alert.quiet()
+        if not (self.running and self.run and self.run["sent"]):
+            return
+        if self.config[CONF_PEOPLE] and not self.anyone_home():
+            self._alone = self.run
+            self.entry.async_create_task(self.hass, self.alert.push(self.run["what"], "Alarm disarmed, but nobody is home. The robot finishes its round."))
+        else:
+            self.entry.async_create_task(self.hass, self.stop())  # it may first drive back to its clean
+
+    @callback
+    def came_home(self, event: Event) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        if new and new.state == "home" and (not old or old.state != "home") and self.running and self._alone is self.run:
+            self.entry.async_create_task(self.hass, self.stop())
 
     async def _home(self) -> None:
         await self.hass.services.async_call("vacuum", "return_to_base", {"entity_id": self.config[CONF_ROBOT]}, blocking=True)

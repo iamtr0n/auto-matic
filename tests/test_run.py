@@ -194,6 +194,27 @@ async def arm(hass, how="alarm_arm_away"):
 BUILT_IN = {"alarm_mode": "built_in", "doors": ["binary_sensor.door"], "motion": ["binary_sensor.motion"], "outputs": ["switch.siren"], "code": "1234"}
 
 
+MINE = "alarm_control_panel.mine"
+
+
+async def goes_off(hass, mode):
+    """The alarm goes off and the robot is on its way."""
+    if mode == "existing":
+        hass.states.async_set(MINE, "armed_away")
+        hass.states.async_set(MINE, "triggered")
+    else:
+        await hass.services.async_call("alarm_control_panel", "alarm_trigger", {"entity_id": ALARM}, blocking=True)
+    await asyncio.sleep(0.02)
+
+
+async def disarm(hass, mode):
+    if mode == "existing":
+        hass.states.async_set(MINE, "disarmed")
+    else:
+        await hass.services.async_call("alarm_control_panel", "alarm_disarm", {"entity_id": ALARM}, blocking=True)
+    await asyncio.sleep(0.05)
+
+
 async def test_built_in_alarm_from_door_to_robot(hass, robot, setup, finish):
     for sensor in ("door", "motion"):
         hass.states.async_set(f"binary_sensor.{sensor}", "off")
@@ -447,6 +468,44 @@ async def test_a_disarm_while_the_alarm_starts_is_not_a_failure(hass, robot, set
     hass.states.async_set("alarm_control_panel.mine", "disarmed")
     await ringing
     assert not any(c.data["title"] == "ALARM FAILED" for c in rover.phones)
+
+
+@pytest.mark.parametrize("people", [{"a": "home", "b": "not_home"}, {"a": "not_home", "b": "unavailable"}, {}])
+@pytest.mark.parametrize("mode", ["existing", "built_in"])
+async def test_a_disarm_sends_it_home_when_someone_is_home_or_may_be(hass, robot, setup, people, mode):
+    for who, where in people.items():
+        hass.states.async_set(f"person.{who}", where)
+    rover = await setup(alarm_mode=mode, panel=MINE, people=[f"person.{who}" for who in people])
+    await goes_off(hass, mode)
+    await disarm(hass, mode)
+    assert not rover.running and rover.state == "stopped" and robot.docks
+
+
+@pytest.mark.parametrize("mode", ["existing", "built_in"])
+async def test_a_disarm_with_nobody_home_lets_it_finish(hass, robot, setup, finish, mode):
+    hass.states.async_set("person.a", "not_home")
+    rover = await setup(alarm_mode=mode, panel=MINE, people=["person.a"])
+    await goes_off(hass, mode)
+    await disarm(hass, mode)
+    assert rover.running and any("finishes its round" in c.data["message"] for c in rover.phones)
+    await finish(rover)
+    assert rover.state == "done" and rover.run["photos"]
+
+
+@pytest.mark.parametrize("mode", ["existing", "built_in"])
+async def test_someone_who_gets_home_after_that_disarm_ends_it(hass, robot, setup, mode):
+    hass.states.async_set("person.a", "not_home")
+    rover = await setup(alarm_mode=mode, panel=MINE, people=["person.a"])
+    await goes_off(hass, mode)
+    hass.states.async_set("person.a", "home")
+    await asyncio.sleep(0.02)
+    assert rover.running  # it still rings: coming home alone changes nothing
+    hass.states.async_set("person.a", "Work")
+    await disarm(hass, mode)
+    assert rover.running
+    hass.states.async_set("person.a", "home")
+    await asyncio.sleep(0.05)
+    assert not rover.running and rover.state == "stopped"
 
 
 async def test_an_administrator_lets_it_save_spots_and_an_alarm_only_uses_them(hass, robot, setup, finish, hass_admin_user, hass_read_only_user):

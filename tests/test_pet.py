@@ -147,4 +147,5 @@ async def test_the_setup_page(hass, robot, setup):
     flow = await options.async_init(rover.entry.entry_id)
     flow = await options.async_configure(flow["flow_id"], {"next_step_id": "pet"})
     done = await options.async_configure(flow["flow_id"], {"ai_task": "ai_task.eyes", "pet_spots": ["Couch left"], "pet_sensors": [SEES]})
+    await hass.async_block_till_done()  # saving reloads AutoMatic
     assert done["data"]["pet_spots"] == ["Couch left"] and done["data"]["pet_sensors"] == [SEES] and done["data"]["ai_task"] == "ai_task.eyes"
